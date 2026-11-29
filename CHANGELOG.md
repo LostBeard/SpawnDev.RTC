@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 2.5.0 (2026-11-29)
+
+On SpawnDev.SIPSorcery 10.0.12. SpawnDev.RTC.Server 2.5.0 ships alongside. Gate on GATEGAMER: 353 passed, 0 failed, 3 skipped of 356 (161 browser, 157 desktop, 28 TURN auth).
 
 ### Fixed
 - **Desktop: closing a peer connection now closes the remote's data channels at once.** Before, the remote's channels stayed
