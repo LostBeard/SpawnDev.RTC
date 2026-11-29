@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Fixed
+- **Desktop: closing a peer connection now closes the remote's data channels at once.** Before, the remote's channels stayed
+  `open` and sends went nowhere until ICE failed about 20 s later (found by Data through SpawnDev.Swarm). Three defects in
+  the SIPSorcery fork (10.0.12-local.2): `SctpAssociation.Abort` marked itself aborted before sending, so no ABORT ever left, and
+  its T bit was inverted; `RTCPeerConnection.Close` tore down DTLS before sending SHUTDOWN; and a received ABORT, SHUTDOWN or DTLS
+  close_notify never closed the channels. Now `Close` sends ABORT first and all three signals close every channel. Tests:
+  `RemoteClose_OffererCloses_AnswererChannelCloses` and `RemoteClose_AnswererCloses_OffererChannelCloses`, both platforms.
+- `Signaling.Live_OpenWebTorrent` sent after a fixed 500 ms delay, sometimes into a channel that was not open yet; it now sends on open.
+
 ### Added
 - **`IRTCPeerConnection.GetDtlsFingerprintsAsync()`**: the local and remote DTLS certificate fingerprints the DTLS layer verified
   for this connection (`RTCDtlsFingerprints`, canonical form: lower-case algorithm, lower-case hex, no colons), or null before

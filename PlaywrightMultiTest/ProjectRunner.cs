@@ -842,8 +842,11 @@ namespace PlaywrightMultiTest
             handlerA.OnDataChannel += (ch, _) =>
             {
                 ch.OnStringMessage += m => { LogStatus($"[Signaling Live] A got: {m}"); msgFromB.TrySetResult(m); };
-                ch.OnOpen += () => LogStatus("[Signaling Live] A dc open");
-                Task.Run(async () => { await Task.Delay(500); ch.Send("live A"); LogStatus("[Signaling Live] A sent"); });
+                // Send once OPEN: the answerer's channel surfaces before it opens, and a fixed 500 ms delay sometimes sent
+                // into a channel that was not open yet, dropping the message (failed once on PIGEON, 2026-11-29).
+                void SendA() { ch.Send("live A"); LogStatus("[Signaling Live] A sent"); }
+                ch.OnOpen += () => { LogStatus("[Signaling Live] A dc open"); SendA(); };
+                if (ch.ReadyState == "open") SendA();
             };
             handlerA.OnPeerConnection += (_, id) => LogStatus($"[Signaling Live] A peer: {id[..8]}");
 
@@ -852,8 +855,11 @@ namespace PlaywrightMultiTest
             handlerB.OnDataChannel += (ch, _) =>
             {
                 ch.OnStringMessage += m => { LogStatus($"[Signaling Live] B got: {m}"); msgFromA.TrySetResult(m); };
-                ch.OnOpen += () => LogStatus("[Signaling Live] B dc open");
-                Task.Run(async () => { await Task.Delay(500); ch.Send("live B"); LogStatus("[Signaling Live] B sent"); });
+                // Send once OPEN: the answerer's channel surfaces before it opens, and a fixed 500 ms delay sometimes sent
+                // into a channel that was not open yet, dropping the message (failed once on PIGEON, 2026-11-29).
+                void SendB() { ch.Send("live B"); LogStatus("[Signaling Live] B sent"); }
+                ch.OnOpen += () => { LogStatus("[Signaling Live] B dc open"); SendB(); };
+                if (ch.ReadyState == "open") SendB();
             };
             handlerB.OnPeerConnection += (_, id) => LogStatus($"[Signaling Live] B peer: {id[..8]}");
 
