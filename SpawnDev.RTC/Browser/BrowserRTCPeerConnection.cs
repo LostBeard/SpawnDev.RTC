@@ -418,6 +418,49 @@ namespace SpawnDev.RTC.Browser
             return new BrowserRTCStatsReport(report);
         }
 
+        private RTCDtlsFingerprints? _dtlsFingerprints;
+
+        public async Task<RTCDtlsFingerprints?> GetDtlsFingerprintsAsync()
+        {
+            if (_dtlsFingerprints != null) return _dtlsFingerprints;
+            // The browser verified the presented certificate against the SDP fingerprint during the
+            // DTLS handshake. The transport's certificate stats describe the certificates that
+            // handshake actually used, so they are read here rather than parsed out of the SDP.
+            using var report = await GetStats();
+            var entries = report.Entries();
+            RTCStatsEntry? transport = null;
+            foreach (var e in entries)
+            {
+                if (e.Type == "transport" && e.Values.TryGetValue("dtlsState", out var s) && s as string == "connected")
+                {
+                    transport = e;
+                    break;
+                }
+            }
+            if (transport == null) return null;
+            var localId = transport.Values.TryGetValue("localCertificateId", out var l) ? l as string : null;
+            var remoteId = transport.Values.TryGetValue("remoteCertificateId", out var r) ? r as string : null;
+            if (string.IsNullOrEmpty(localId) || string.IsNullOrEmpty(remoteId))
+                throw new NotSupportedException("This browser's DTLS transport stats do not name its certificates (localCertificateId / remoteCertificateId), so the verified DTLS fingerprints cannot be read.");
+            var local = FindCertificate(entries, localId) ?? throw new NotSupportedException($"Certificate stats '{localId}' are missing from this browser's stats report.");
+            var remote = FindCertificate(entries, remoteId) ?? throw new NotSupportedException($"Certificate stats '{remoteId}' are missing from this browser's stats report.");
+            _dtlsFingerprints = new RTCDtlsFingerprints(local, remote);
+            return _dtlsFingerprints;
+        }
+
+        private static RTCCertificateFingerprint? FindCertificate(RTCStatsEntry[] entries, string id)
+        {
+            foreach (var e in entries)
+            {
+                if (e.Id != id || e.Type != "certificate") continue;
+                var alg = e.Values.TryGetValue("fingerprintAlgorithm", out var a) ? a as string : null;
+                var fp = e.Values.TryGetValue("fingerprint", out var f) ? f as string : null;
+                if (string.IsNullOrEmpty(alg) || string.IsNullOrEmpty(fp)) return null;
+                return RTCCertificateFingerprint.FromSdpForm(alg, fp);
+            }
+            return null;
+        }
+
         public void Close() => NativeConnection.Close();
 
         private void HandleIceCandidate(RTCPeerConnectionEvent e)

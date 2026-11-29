@@ -74,6 +74,17 @@ namespace SpawnDev.RTC
         // --- Statistics ---
         Task<IRTCStatsReport> GetStats();
 
+        // --- Security ---
+        /// <summary>
+        /// The local and remote DTLS certificate fingerprints that the DTLS layer verified for this
+        /// connection, or null while the DTLS handshake has not completed. The remote value comes from
+        /// the certificate the peer actually presented, never from the SDP, and neither value changes
+        /// for the life of the connection (renegotiation does not touch them).
+        /// Desktop: captured by the SipSorcery fork when its handshake check passes. Browser: read from
+        /// the DTLS transport's certificate stats, then kept.
+        /// </summary>
+        Task<RTCDtlsFingerprints?> GetDtlsFingerprintsAsync();
+
         // --- Lifecycle ---
         void Close();
 

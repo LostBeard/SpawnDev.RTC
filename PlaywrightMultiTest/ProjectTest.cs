@@ -126,11 +126,26 @@ public class ProjectTest
             // click the button to start the process for this row (button will be disabled)
             await runButton.ClickAsync();
 
-            // wait for test to finish (button will become enabled again)
+            // Wait for THIS row to reach Done, keyed on its 'test-state-done' class (set only when the test's
+            // state is Done). Do NOT poll the Run button: right after ClickAsync it is briefly still enabled
+            // (Blazor has not re-rendered), so "enabled again" was true on the first poll and the row was read
+            // BEFORE the test ran. Measured 2026-11-29: a browser test that unconditionally threw was reported
+            // Pass, so every browser-lane result before this fix proves nothing. Ported from the
+            // SpawnDev.ILGPU.ML runner. A page-query failure (busy WASM main thread) counts as "not done yet".
+            var doneTimeoutMs = int.TryParse(Environment.GetEnvironmentVariable("PMT_BROWSER_DONE_TIMEOUT_MS"), out var dt) && dt > 0 ? dt : 600_000;
             await page.WaitForConditionAsync(async () =>
             {
-                return await runButton.IsEnabledAsync();
-            });
+                try
+                {
+                    return await page.EvaluateAsync<bool>(
+                        "sel => { const el = document.querySelector(sel); return el != null && el.classList.contains('test-state-done'); }",
+                        rowSelector);
+                }
+                catch
+                {
+                    return false;
+                }
+            }, doneTimeoutMs);
 
             // Stop capturing console + responses
             page.Console -= OnConsole;
@@ -154,6 +169,9 @@ public class ProjectTest
 
             //  check for error  class
             var unsupported = await row.EvaluateAsync<bool>("el => el.classList.contains('test-unsupported')");
+
+            // A pass needs POSITIVE evidence: the row's 'test-success' class. A row with no result class is not a pass.
+            var succeeded = await row.EvaluateAsync<bool>("el => el.classList.contains('test-success')");
 
             // Log console errors/warnings to stderr for diagnostics
             if (consoleErrors.Count > 0 || consoleWarnings.Count > 0)
@@ -188,6 +206,11 @@ public class ProjectTest
                     stateMessage = "Failed";
                 }
                 throw new Exception(stateMessage);
+            }
+            else if (!succeeded)
+            {
+                Result = TestResult.Error;
+                throw new Exception($"The row reached Done without a test-success class (state text: '{stateMessage}'), so this is not a pass.");
             }
             else
             {

@@ -89,6 +89,11 @@ namespace PlaywrightMultiTest
                 {
                     context.Response.Headers["Cross-Origin-Embedder-Policy"] = "credentialless";
                     context.Response.Headers["Cross-Origin-Opener-Policy"] = "same-origin";
+                    // The browser runs on a PERSISTENT profile and a republish leaves the previous
+                    // fingerprinted _framework/*.wasm files on disk. Without this, a cached dotnet.js from
+                    // an earlier run can boot the OLD assemblies: 2026-11-29 a red check that swapped the
+                    // browser's DTLS fingerprints still passed because the page ran the pre-edit build.
+                    context.Response.Headers["Cache-Control"] = "no-store";
                     await next();
                 });
 

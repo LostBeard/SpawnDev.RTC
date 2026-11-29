@@ -28,19 +28,29 @@ namespace PlaywrightMultiTest
         private ProjectRunner() { }
 
         /// <summary>
-        /// Matches a filter against a test. Supports exact match on Name, TestTypeName,
-        /// or TestMethodName, plus trailing-* prefix match on TestMethodName
-        /// (e.g. "RoomKey_*" matches every method whose name starts with "RoomKey_").
+        /// The run's filter (PMT_FILTER, then the older PLAYWRIGHT_TEST_FILTER, then --filter), or null to run everything.
+        /// </summary>
+        private static string? _filter;
+
+        /// <summary>Tests the filter selected, not counting the "Build X" entries. Zero with a filter set fails the run.</summary>
+        private static int _filterSelected;
+
+        /// <summary>
+        /// Matches a filter against a test. The filter is a comma-separated list; a test matches when any
+        /// entry is a SUBSTRING of its Name, TestTypeName or TestMethodName (a trailing * is accepted and
+        /// ignored, so the old "RoomKey_*" form still works). Substring, as in the ILGPU / ML / WebTorrent
+        /// harnesses: 2026-11-29 `PLAYWRIGHT_TEST_FILTER=DtlsFingerprints` matched nothing by exact name here
+        /// while the Signaling tests, which were never filtered, ran anyway.
         /// </summary>
         private static bool FilterMatches(string filter, ProjectTest test)
         {
-            if (test.Name == filter || test.TestTypeName == filter || test.TestMethodName == filter)
-                return true;
-            if (filter.EndsWith("*"))
+            foreach (var raw in filter.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
-                var prefix = filter.Substring(0, filter.Length - 1);
-                if (test.TestMethodName?.StartsWith(prefix) == true) return true;
-                if (test.TestTypeName?.StartsWith(prefix) == true) return true;
+                var entry = raw.TrimEnd('*');
+                if (entry.Length == 0) continue;
+                if (test.Name?.Contains(entry, StringComparison.Ordinal) == true) return true;
+                if (test.TestTypeName?.Contains(entry, StringComparison.Ordinal) == true) return true;
+                if (test.TestMethodName?.Contains(entry, StringComparison.Ordinal) == true) return true;
             }
             return false;
         }
@@ -132,10 +142,13 @@ namespace PlaywrightMultiTest
             }
             if (string.IsNullOrEmpty(filter))
             {
-                var envFilter = Environment.GetEnvironmentVariable("PLAYWRIGHT_TEST_FILTER");
+                var envFilter = Environment.GetEnvironmentVariable("PMT_FILTER");
+                if (string.IsNullOrEmpty(envFilter)) envFilter = Environment.GetEnvironmentVariable("PLAYWRIGHT_TEST_FILTER");
                 if (!string.IsNullOrEmpty(envFilter)) filter = envFilter;
             }
-            LogStatus($"Filter: {(filter ?? "(none — run all)")}");
+            if (string.IsNullOrEmpty(filter)) filter = null;
+            _filter = filter;
+            LogStatus($"Filter: {(filter ?? "(none - run all)")}");
 
 
             LogStatus("Discovering projects...");
@@ -195,12 +208,33 @@ namespace PlaywrightMultiTest
                         // This enables ShaderDebugService's debug folder persistence.
                         var userDataDir = Path.Combine(Path.GetTempPath(), "SpawnDev.RTC.PlaywrightProfile");
                         Directory.CreateDirectory(userDataDir);
+                        // The profile's HTTP cache goes before every run (same step as the Codecs / VoxelEngine / ILGPU
+                        // runners). A run publishes fresh files, so the cache holds nothing it needs; site storage stays.
+                        // MEASURED here 2026-11-29: the page booted dotnet.js and assemblies cached from a publish hours
+                        // earlier (they no longer existed in the publish folder being served), so browser tests ran OLD
+                        // code and a test that unconditionally threw was reported as passing.
+                        foreach (var cacheDir in new[] { "Cache", "Code Cache" })
+                        {
+                            var cachePath = Path.Combine(userDataDir, "Default", cacheDir);
+                            try { if (Directory.Exists(cachePath)) Directory.Delete(cachePath, true); }
+                            catch (Exception ex) { LogStatus($"Could not clear the profile's {cacheDir} ({ex.Message}); stale cached boot files would make the browser run old code"); }
+                        }
                         LogStatus($"Launching Chromium (persistent profile: {userDataDir})...");
                         testableProject.BrowserContext = await testableProject.Playwright.Chromium.LaunchPersistentContextAsync(
                             userDataDir,
                             new BrowserTypeLaunchPersistentContextOptions
                             {
                                 Headless = false,
+                                // Installed Chrome, not Playwright's bundled Chromium: the bundled build exposes
+                                // a SOFTWARE WebGPU adapter (swiftshader) and is not what users run (same as the
+                                // ILGPU / ML / WebTorrent harnesses). PMT_BROWSER_CHANNEL overrides; "bundled"
+                                // selects the bundled Chromium on purpose.
+                                Channel = Environment.GetEnvironmentVariable("PMT_BROWSER_CHANNEL") switch
+                                {
+                                    "bundled" => null,
+                                    string s => s,
+                                    null => "chrome",
+                                },
                                 Args = new[]
                                 {
                                     "--enable-unsafe-webgpu",
@@ -302,6 +336,7 @@ namespace PlaywrightMultiTest
                             }
 
                             testableProject.Tests.Add(rowTest);
+                            _filterSelected++;
                         }
                         LogStatus($"Browser tests enumerated: {testableProject.Tests.Count} tests");
 
@@ -355,6 +390,7 @@ namespace PlaywrightMultiTest
                             continue;
                         }
                         testableProject.Tests.Add(rowTest);
+                        _filterSelected++;
 
                         rowTest.TestFunc = async (page) =>
                         {
@@ -419,6 +455,15 @@ namespace PlaywrightMultiTest
         /// Returns all the tests that are found. This is called before StartUp, so you should not rely on any services or infrastructure being available when this is called. You can return any tests you want to run here, and they will be run by the test runner.
         /// </summary>
         /// <returns></returns>
+        /// <summary>One harness-level test, or none when the run's filter does not select it.</summary>
+        private static IEnumerable<TestCaseData> Synthetic(TestableProject owner, string typeName, string methodName, Func<IPage, Task> testFunc)
+        {
+            var test = new ProjectTest(owner, typeName, methodName) { TestFunc = testFunc };
+            if (_filter != null && !FilterMatches(_filter, test)) yield break;
+            _filterSelected++;
+            yield return new TestCaseData(test).SetName($"{typeName}.{methodName}").SetCategory(typeName);
+        }
+
         public IEnumerable<TestCaseData> GetPlaywrightTasks()
         {
             Debug.WriteLine("GetPlaywrightTasks()");
@@ -437,30 +482,15 @@ namespace PlaywrightMultiTest
             {
                 if (testableProject is TestableBlazorWasm blazor2)
                 {
-                    yield return new TestCaseData(new ProjectTest(blazor2, "Signaling", "Embedded_TwoPeers")
-                    {
-                        TestFunc = async (_) => await SignalingEmbeddedTest(blazor2),
-                    }).SetName("Signaling.Embedded_TwoPeers").SetCategory("Signaling");
-
-                    yield return new TestCaseData(new ProjectTest(blazor2, "Signaling", "Live_OpenWebTorrent")
-                    {
-                        TestFunc = async (_) => await SignalingLiveTest(),
-                    }).SetName("Signaling.Live_OpenWebTorrent").SetCategory("Signaling");
-
-                    yield return new TestCaseData(new ProjectTest(blazor2, "Signaling", "CrossPlatform_BrowserDesktop")
-                    {
-                        TestFunc = async (page) => await SignalingCrossPlatformTest(page, blazor2),
-                    }).SetName("Signaling.CrossPlatform_BrowserDesktop").SetCategory("Signaling");
-
-                    yield return new TestCaseData(new ProjectTest(blazor2, "Signaling", "RoomIsolation")
-                    {
-                        TestFunc = async (_) => await SignalingRoomIsolationTest(blazor2),
-                    }).SetName("Signaling.RoomIsolation").SetCategory("Signaling");
-
-                    yield return new TestCaseData(new ProjectTest(blazor2, "ServerApp", "SmokeTest")
-                    {
-                        TestFunc = async (_) => await ServerAppSmokeTest(),
-                    }).SetName("ServerApp.SmokeTest").SetCategory("ServerApp");
+                    // Every harness-level test goes through Synthetic(), which applies the filter. Before
+                    // 2026-11-29 these were yielded unconditionally, so a scoped run still ran all of them.
+                    var synthetic = new List<TestCaseData>();
+                    synthetic.AddRange(Synthetic(blazor2, "Signaling", "Embedded_TwoPeers", async (_) => await SignalingEmbeddedTest(blazor2)));
+                    synthetic.AddRange(Synthetic(blazor2, "Signaling", "Live_OpenWebTorrent", async (_) => await SignalingLiveTest()));
+                    synthetic.AddRange(Synthetic(blazor2, "Signaling", "CrossPlatform_BrowserDesktop", async (page) => await SignalingCrossPlatformTest(page, blazor2)));
+                    synthetic.AddRange(Synthetic(blazor2, "Signaling", "RoomIsolation", async (_) => await SignalingRoomIsolationTest(blazor2)));
+                    synthetic.AddRange(Synthetic(blazor2, "ServerApp", "SmokeTest", async (_) => await ServerAppSmokeTest()));
+                    foreach (var tc in synthetic) yield return tc;
 
                     // Interop with real JS WebTorrent library is verified manually against
                     // hub.spawndev.com (2026-04-22): JS WebTorrent browser -> JS WebTorrent
@@ -474,6 +504,20 @@ namespace PlaywrightMultiTest
                     // + Signaling.RoomIsolation + ServerApp.SmokeTest.
 
                     break;
+                }
+            }
+
+            // A scope that selects nothing must FAIL, not pass green (same rule as the ILGPU harness).
+            if (_filter != null && _filterSelected == 0)
+            {
+                var owner = TestableProjects.FirstOrDefault();
+                if (owner != null)
+                {
+                    var scopeTest = new ProjectTest(owner, "Scope", "FilterSelectedNothing")
+                    {
+                        TestFunc = (_) => throw new Exception($"PMT_FILTER='{_filter}' selected 0 tests. The filter is a comma-separated list of substrings of the test's type or method name."),
+                    };
+                    yield return new TestCaseData(scopeTest).SetName("Scope.FilterSelectedNothing").SetCategory("Scope");
                 }
             }
         }

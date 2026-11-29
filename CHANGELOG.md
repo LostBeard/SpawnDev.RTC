@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **`IRTCPeerConnection.GetDtlsFingerprintsAsync()`**: the local and remote DTLS certificate fingerprints the DTLS layer verified
+  for this connection (`RTCDtlsFingerprints`, canonical form: lower-case algorithm, lower-case hex, no colons), or null before
+  the handshake completes. The remote value is the certificate the peer actually presented, never the SDP's, and renegotiation does
+  not change it. Desktop: the SIPSorcery fork's new `VerifiedRemoteDtlsFingerprint`, captured when its handshake check passes.
+  Browser: the DTLS transport's certificate stats. This is what SpawnDev.Swarm's channel-bound handshake signs. Four tests on both
+  platforms (null before the handshake; crossed between the peers and equal to each SDP; a tampered SDP fingerprint fails the
+  connection; renegotiation with a different fingerprint does not change what is reported), each red-checked.
+
+### Fixed (test harness)
+- **Browser-lane results could not fail.** PlaywrightMultiTest read a row's result by waiting for the Run button to be enabled
+  again, which it still was right after the click, so the row was read before the test ran. It now waits for `test-state-done`
+  and needs `test-success` for a pass (as the ML / ILGPU runners do). Measured: a browser test that unconditionally threw was reported
+  as passing. **Browser-lane results from earlier runs of this harness, including the 2.4.0 gate, prove nothing.**
+- **The browser ran stale assemblies.** The persistent profile's HTTP cache booted `dotnet.js` and assemblies from an earlier publish.
+  The runner now clears the profile's `Cache` / `Code Cache` before launch, and the test server sends `Cache-Control: no-store`.
+- **`PMT_FILTER`** is a comma-separated substring list (was exact-match only, and the Signaling / ServerApp tests ignored it), and a
+  filter that selects nothing fails the run. The browser is installed Chrome (`PMT_BROWSER_CHANNEL` overrides, `bundled` for
+  Playwright's Chromium), which has a hardware WebGPU adapter.
+
 ## SpawnDev.RTC 2.4.0 + SpawnDev.RTC.Server 2.4.0 (2026-11-03)
 
 ### Added

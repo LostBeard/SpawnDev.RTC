@@ -464,6 +464,19 @@ namespace SpawnDev.RTC.Desktop
             return Task.FromResult<IRTCStatsReport>(new DesktopRTCStatsReport(NativeConnection));
         }
 
+        public Task<RTCDtlsFingerprints?> GetDtlsFingerprintsAsync()
+        {
+            // VerifiedRemoteDtlsFingerprint is set by the fork only after the presented certificate
+            // matched the SDP fingerprint, and never changes afterwards. Do NOT use
+            // RemotePeerDtlsFingerprint here: setRemoteDescription overwrites it on renegotiation.
+            var remote = NativeConnection.VerifiedRemoteDtlsFingerprint;
+            var local = NativeConnection.DtlsCertificateFingerprint;
+            if (remote == null || local == null) return Task.FromResult<RTCDtlsFingerprints?>(null);
+            return Task.FromResult<RTCDtlsFingerprints?>(new RTCDtlsFingerprints(
+                RTCCertificateFingerprint.FromSdpForm(local.algorithm, local.value),
+                RTCCertificateFingerprint.FromSdpForm(remote.algorithm, remote.value)));
+        }
+
         public void Close() => NativeConnection.close();
 
         private void HandleIceCandidate(RTCIceCandidate candidate)
