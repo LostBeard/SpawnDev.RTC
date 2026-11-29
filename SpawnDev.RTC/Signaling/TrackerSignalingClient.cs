@@ -95,6 +95,7 @@ public sealed class TrackerSignalingClient : ISignalingClient
     // ========================
     private readonly string _peerIdBinary;
     private ClientWebSocket? _ws;
+    private readonly Action<ClientWebSocketOptions>? _configureSocket;
     private bool _connected;
     private string? _trackerId;
     private Timer? _reconnectTimer;
@@ -135,12 +136,21 @@ public sealed class TrackerSignalingClient : ISignalingClient
     // ========================
     // CONSTRUCTOR
     // ========================
-    public TrackerSignalingClient(string announceUrl, byte[] peerId)
+    public TrackerSignalingClient(string announceUrl, byte[] peerId) : this(announceUrl, peerId, null) { }
+
+    /// <summary>
+    /// Creates a client whose WebSocket options are set by <paramref name="configureSocket"/> before every connect
+    /// (the first one and each reconnect). Desktop use: pin a self-hosted tracker's self-signed certificate through
+    /// <see cref="ClientWebSocketOptions.RemoteCertificateValidationCallback"/>, or add headers or a proxy. In the browser the
+    /// page's own TLS applies and most options are not supported there; pass null.
+    /// </summary>
+    public TrackerSignalingClient(string announceUrl, byte[] peerId, Action<ClientWebSocketOptions>? configureSocket)
     {
         if (announceUrl is null) throw new ArgumentNullException(nameof(announceUrl));
         if (peerId is null) throw new ArgumentNullException(nameof(peerId));
         if (peerId.Length != 20) throw new ArgumentException("Peer id must be exactly 20 bytes.", nameof(peerId));
 
+        _configureSocket = configureSocket;
         AnnounceUrl = announceUrl;
         LocalPeerId = (byte[])peerId.Clone();
         _peerIdBinary = ToBinaryString(LocalPeerId);
@@ -290,6 +300,7 @@ public sealed class TrackerSignalingClient : ISignalingClient
         {
             if (VerboseLogging) Console.WriteLine($"[TrackerSignaling] Connecting to {AnnounceUrl}...");
             _ws = new ClientWebSocket();
+            _configureSocket?.Invoke(_ws.Options);
             _readCts = new CancellationTokenSource();
             await _ws.ConnectAsync(new Uri(AnnounceUrl), CancellationToken.None).ConfigureAwait(false);
             _connected = true;

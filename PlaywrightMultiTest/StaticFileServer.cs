@@ -15,6 +15,14 @@ namespace PlaywrightMultiTest
         string WWWRoot;
         string RequestPath;
         public string Url { get; private set; }
+        /// <summary>
+        /// SHA-256 of the server's test certificate (hex). Desktop clients pin it rather than relying on the machine trusting
+        /// the certificate: on a PC where it was never installed as trusted (GATEGAMER, 2026-11-29) every desktop
+        /// TrackerSignalingClient failed with "Unable to connect to the remote server".
+        /// </summary>
+        public string CertSha256 { get; }
+        /// <summary>Base64 SHA-256 of the test certificate's SubjectPublicKeyInfo, for Chrome's --ignore-certificate-errors-spki-list.</summary>
+        public string CertSpkiSha256Base64 { get; }
         string devcertPath;
         string SolutionRoot;
         public StaticFileServer(string wwwroot, string url, string requestPath = "")
@@ -33,6 +41,11 @@ namespace PlaywrightMultiTest
             devcertPath = Path.GetFullPath("assets/testcert.pfx");
             if (!File.Exists(devcertPath))
                 throw new Exception("testcert.pfx not found. Cannot create static server");
+            using (var cert = System.Security.Cryptography.X509Certificates.X509CertificateLoader.LoadPkcs12FromFile(devcertPath, "unittests"))
+            {
+                CertSha256 = cert.GetCertHashString(System.Security.Cryptography.HashAlgorithmName.SHA256);
+                CertSpkiSha256Base64 = Convert.ToBase64String(System.Security.Cryptography.SHA256.HashData(cert.PublicKey.ExportSubjectPublicKeyInfo()));
+            }
             SolutionRoot = FindSolutionRoot();
         }
 

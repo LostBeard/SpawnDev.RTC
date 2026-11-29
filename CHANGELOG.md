@@ -12,6 +12,10 @@
 - `Signaling.Live_OpenWebTorrent` sent after a fixed 500 ms delay, sometimes into a channel that was not open yet; it now sends on open.
 
 ### Added
+- **`TrackerSignalingClient(announceUrl, peerId, configureSocket)`**: sets the tracker WebSocket's `ClientWebSocketOptions` before
+  every connect, reconnects included. Desktop use: pin a self-hosted tracker's self-signed certificate
+  (`RemoteCertificateValidationCallback`), or add headers or a proxy. Before, the socket was opened in the constructor with default
+  options, so a tracker on a certificate the machine does not trust could not be reached at all.
 - **`IRTCPeerConnection.GetDtlsFingerprintsAsync()`**: the local and remote DTLS certificate fingerprints the DTLS layer verified
   for this connection (`RTCDtlsFingerprints`, canonical form: lower-case algorithm, lower-case hex, no colons), or null before
   the handshake completes. The remote value is the certificate the peer actually presented, never the SDP's, and renegotiation does
@@ -21,6 +25,11 @@
   connection; renegotiation with a different fingerprint does not change what is reported), each red-checked.
 
 ### Fixed (test harness)
+- **A browser lane that could not start vanished from the run.** On a PC that does not trust `assets/testcert.pfx` (GATEGAMER), Chrome
+  refused the page (`ERR_CERT_AUTHORITY_INVALID`), the runner only logged it, and the gate reported 190 passed / 2 failed of 195 with
+  all ~160 browser tests missing. A lane init failure is now a failed `Init <project>` test (red-checked), and the runner pins the test
+  certificate itself: Chrome by its public key (`--ignore-certificate-errors-spki-list`), desktop signaling clients by its SHA-256.
+  No machine needs to trust it. Note: `testcert.pfx` expires 2027-01-13.
 - **Browser-lane results could not fail.** PlaywrightMultiTest read a row's result by waiting for the Run button to be enabled
   again, which it still was right after the click, so the row was read before the test ran. It now waits for `test-state-done`
   and needs `test-success` for a pass (as the ML / ILGPU runners do). Measured: a browser test that unconditionally threw was reported

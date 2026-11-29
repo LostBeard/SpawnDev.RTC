@@ -246,7 +246,11 @@ namespace PlaywrightMultiTest
                                     "--allow-file-access-from-files",
                                     // WebRTC: fake media devices for testing (no real camera/mic needed)
                                     "--use-fake-device-for-media-stream",
-                                    "--use-fake-ui-for-media-stream"
+                                    "--use-fake-ui-for-media-stream",
+                                    // Trust exactly the test server's certificate, by its public key, so the lane does not
+                                    // depend on the machine trusting it (GATEGAMER does not: ERR_CERT_AUTHORITY_INVALID,
+                                    // 2026-11-29). Chrome honours this only with a user data dir, which this profile is.
+                                    $"--ignore-certificate-errors-spki-list={testableProject.Server.CertSpkiSha256Base64}",
                                 }
                             }).ConfigureAwait(false);
                         testableProject.Browser = testableProject.BrowserContext.Browser;
@@ -344,6 +348,12 @@ namespace PlaywrightMultiTest
                     catch (Exception ex)
                     {
                         LogStatus($"Error initializing {project.Name}: {ex.Message}");
+                        // A lane that cannot start must FAIL the run, never vanish from it. MEASURED on GATEGAMER 2026-11-29:
+                        // the page did not load (ERR_CERT_AUTHORITY_INVALID), this catch only logged, and the run reported
+                        // 190 passed / 2 failed with all ~160 browser tests silently missing.
+                        var initTest = new ProjectTest(testableProject, $"Init {project.Name}");
+                        initTest.SetError($"Browser lane did not start: {ex.Message}");
+                        testableProject.Tests.Add(initTest);
                     }
                 }
                 else if (project.AppProjectType == ProjectType.Exe)
@@ -744,6 +754,18 @@ namespace PlaywrightMultiTest
         /// same <see cref="SpawnDev.RTC.Signaling.RoomKey"/> on the embedded tracker, exchange
         /// offer/answer, open a data channel, and pass messages both directions.
         /// </summary>
+        /// <summary>
+        /// Socket options for a desktop client of the test server's tracker: accept the server's own test certificate by its
+        /// SHA-256 (pinned, not "accept anything"), so the run does not depend on the machine trusting it.
+        /// </summary>
+        private static Action<System.Net.WebSockets.ClientWebSocketOptions> PinTestCert(TestableBlazorWasm blazorProj)
+        {
+            var pin = blazorProj.Server!.CertSha256;
+            return o => o.RemoteCertificateValidationCallback = (_, cert, _, errors) =>
+                errors == System.Net.Security.SslPolicyErrors.None
+                || (cert != null && string.Equals(cert.GetCertHashString(System.Security.Cryptography.HashAlgorithmName.SHA256), pin, StringComparison.OrdinalIgnoreCase));
+        }
+
         private static async Task SignalingEmbeddedTest(TestableBlazorWasm blazorProj)
         {
             var trackerUrl = blazorProj.Server!.Url.TrimEnd('/').Replace("https://", "wss://") + "/announce";
@@ -791,8 +813,8 @@ namespace PlaywrightMultiTest
             };
             handlerB.OnPeerConnection += (_, id) => LogStatus($"[Signaling Embedded] B peer: {id[..8]}");
 
-            await using var clientA = new SpawnDev.RTC.Signaling.TrackerSignalingClient(trackerUrl, peerIdA);
-            await using var clientB = new SpawnDev.RTC.Signaling.TrackerSignalingClient(trackerUrl, peerIdB);
+            await using var clientA = new SpawnDev.RTC.Signaling.TrackerSignalingClient(trackerUrl, peerIdA, PinTestCert(blazorProj));
+            await using var clientB = new SpawnDev.RTC.Signaling.TrackerSignalingClient(trackerUrl, peerIdB, PinTestCert(blazorProj));
 
             clientA.OnConnected += () => LogStatus("[Signaling Embedded] A connected");
             clientB.OnConnected += () => LogStatus("[Signaling Embedded] B connected");
@@ -915,7 +937,7 @@ namespace PlaywrightMultiTest
             handler.OnPeerConnection += (_, id) => LogStatus($"[Signaling XPlat] Desktop peer: {id[..8]}");
 
             var desktopPeerId = NewRandomPeerId();
-            await using var desktopClient = new SpawnDev.RTC.Signaling.TrackerSignalingClient(trackerUrl, desktopPeerId);
+            await using var desktopClient = new SpawnDev.RTC.Signaling.TrackerSignalingClient(trackerUrl, desktopPeerId, PinTestCert(blazorProj));
             var desktopConnected = new TaskCompletionSource();
             desktopClient.OnConnected += () => { LogStatus("[Signaling XPlat] Desktop connected"); desktopConnected.TrySetResult(); };
             desktopClient.OnWarning += w => LogStatus($"[Signaling XPlat] Desktop warning: {w}");
