@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.5.3 (2026-11-30)
+
+On SpawnDev.SIPSorcery 10.0.14. SpawnDev.RTC.Server 2.5.3 ships alongside.
+
+- **Desktop data channels: no more ~30 ms stall per packet.** The fork's `DtlsSrtpTransport.Receive` polled. Whenever its queue was
+  empty it called `Thread.Sleep(25)` (25-31 ms on Windows) before looking again, so a packet on an idle or drained connection waited up
+  to ~30 ms before SCTP saw it. That held every desktop data channel to a few hundred KB/s once its window drained, and added the delay
+  to every small message. It now blocks on a semaphore released per datagram. Measured on GATEGAMER (desktop, in process):
+  - idle 16-byte ping-pong: median 59 ms (p90 73 ms) -> under 10 ms;
+  - bulk throughput at DEFAULT settings: 0.23 -> 6.6 MB/s;
+  - with `X_SctpMaxBurst` 512 / `X_SctpBurstPeriodMilliseconds` 1: 12.4 -> 16.8 MB/s.
+
+  Found from SpawnDev.Swarm's `Bench_BulkThroughput`, after Lore's report that a 32 MB transfer took about 6 minutes.
+- Tests, all red-checked:
+  - `DataChannel_IdleConnection_PingPongLatencyLow` (median under 10 ms; 59 ms without the fix);
+  - `DataChannel_DefaultSettings_BulkThroughputAtLeast2MBps` (0.24 MB/s without the fix);
+  - `DataChannel_SctpCongestionWindow_GrowsUnderLoad` (desktop: the SCTP window must grow past 10x its initial 4380 bytes; red
+    when it never grows).
+
 ## 2.5.2 (2026-11-29)
 
 On SpawnDev.SIPSorcery 10.0.13. SpawnDev.RTC.Server 2.5.2 ships alongside. (2.5.1 was never published to nuget.org: built
