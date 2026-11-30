@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.5.1 (2026-11-29)
+
+SpawnDev.RTC.Server 2.5.1 ships alongside. Gate on GATEGAMER: 354 passed, 0 failed, 3 skipped of 357.
+
+### Fixed
+- **A tracker re-announce no longer replaces an ESTABLISHED connection.** `RtcPeerConnectionRoomHandler` applied its glare
+  tie-break (lowest offer id wins) even when the incumbent connection for a remote was already connected, so every periodic
+  re-announce carrying a fresh offer from that remote had ~50% odds of closing the healthy connection and replacing it. A live
+  link died about every re-announce interval (SpawnDev.Swarm saw sessions close at 27 s and 64 s with a 30 s interval). A
+  connected incumbent now always wins; the tie-break still decides between connections that are both being set up. Test:
+  `Signaling.ReAnnounce_KeepsEstablishedConnection` (12 re-announces; red check with the fix reverted closes the connection).
+
 ## 2.5.0 (2026-11-29)
 
 On SpawnDev.SIPSorcery 10.0.12. SpawnDev.RTC.Server 2.5.0 ships alongside. Gate on GATEGAMER: 353 passed, 0 failed, 3 skipped of 356 (161 browser, 157 desktop, 28 TURN auth).
