@@ -1,8 +1,10 @@
 # Changelog
 
-## 2.5.1 (2026-11-29)
+## 2.5.2 (2026-11-29)
 
-SpawnDev.RTC.Server 2.5.1 ships alongside. Gate on GATEGAMER: 354 passed, 0 failed, 3 skipped of 357.
+On SpawnDev.SIPSorcery 10.0.13. SpawnDev.RTC.Server 2.5.2 ships alongside. (2.5.1 was never published to nuget.org: built
+against the fork with its new assembly version 10.0.12.0, it failed to load the published SIPSorcery 10.0.12 package, whose assembly
+reports 10.0.10.0. SpawnDev.Swarm's package-level gate caught it; 2.5.1 was withdrawn from the local feed.) Gate on GATEGAMER: 354 passed, 0 failed, 3 skipped of 357.
 
 ### Fixed
 - **A tracker re-announce no longer replaces an ESTABLISHED connection.** `RtcPeerConnectionRoomHandler` applied its glare
