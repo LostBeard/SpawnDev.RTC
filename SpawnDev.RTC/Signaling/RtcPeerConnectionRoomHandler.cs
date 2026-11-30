@@ -125,7 +125,7 @@ public class RtcPeerConnectionRoomHandler : ISignalingRoomHandler, IDisposable
 
         // Cheap pre-check so we don't build an answer we are only going to throw away.
         // TryInstallPeer re-decides authoritatively under the lock.
-        if (_peers.TryGetValue(remoteHex, out var seen) && !Wins(offerIdHex, seen.OfferIdHex)) return null;
+        if (_peers.TryGetValue(remoteHex, out var seen) && !Displaces(offerIdHex, seen)) return null;
 
         var pc = RTCPeerConnectionFactory.Create(_config);
         WirePeer(pc, remoteHex);
@@ -192,7 +192,7 @@ public class RtcPeerConnectionRoomHandler : ISignalingRoomHandler, IDisposable
         var remoteHex = Convert.ToHexString(remotePeerId).ToLowerInvariant();
 
         // Cheap pre-check; TryInstallPeer re-decides authoritatively under the lock.
-        if (_peers.TryGetValue(remoteHex, out var seen) && !Wins(offerIdHex, seen.OfferIdHex))
+        if (_peers.TryGetValue(remoteHex, out var seen) && !Displaces(offerIdHex, seen))
         {
             try { pc.Close(); } catch { }
             pc.Dispose();
@@ -225,6 +225,17 @@ public class RtcPeerConnectionRoomHandler : ISignalingRoomHandler, IDisposable
         => string.CompareOrdinal(candidateOfferIdHex, incumbentOfferIdHex) < 0;
 
     /// <summary>
+    /// Whether a new connection for a remote replaces the incumbent. An ESTABLISHED incumbent (<c>connected</c>) is never
+    /// replaced: the glare tie-break exists for two connections that are both still being set up. Before this, every
+    /// tracker re-announce that carried a fresh offer from an already-connected remote had a 50% chance (random offer ids)
+    /// of closing the healthy connection and replacing it, so a live session died about every re-announce interval
+    /// (found by SpawnDev.Swarm, 2026-11-29: a desktop pair lost its session at 64 s, a browser tab at 27 s, with the tracker
+    /// re-announcing every 30 s).
+    /// </summary>
+    private static bool Displaces(string candidateOfferIdHex, PeerEntry incumbent)
+        => incumbent.Pc.ConnectionState != "connected" && Wins(candidateOfferIdHex, incumbent.OfferIdHex);
+
+    /// <summary>
     /// Installs <paramref name="entry"/> as the connection for <paramref name="remoteHex"/>,
     /// applying <see cref="Wins"/> against any incumbent. Returns false if the incumbent wins,
     /// in which case the caller must close and dispose its connection. A displaced incumbent is
@@ -237,7 +248,7 @@ public class RtcPeerConnectionRoomHandler : ISignalingRoomHandler, IDisposable
         {
             if (_peers.TryGetValue(remoteHex, out var incumbent))
             {
-                if (!Wins(entry.OfferIdHex, incumbent.OfferIdHex)) return false;
+                if (!Displaces(entry.OfferIdHex, incumbent)) return false;
                 displaced = incumbent.Pc;
             }
             _peers[remoteHex] = entry;

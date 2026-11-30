@@ -496,6 +496,7 @@ namespace PlaywrightMultiTest
                     // 2026-11-29 these were yielded unconditionally, so a scoped run still ran all of them.
                     var synthetic = new List<TestCaseData>();
                     synthetic.AddRange(Synthetic(blazor2, "Signaling", "Embedded_TwoPeers", async (_) => await SignalingEmbeddedTest(blazor2)));
+                    synthetic.AddRange(Synthetic(blazor2, "Signaling", "ReAnnounce_KeepsEstablishedConnection", async (_) => await SignalingReAnnounceKeepsConnectionTest(blazor2)));
                     synthetic.AddRange(Synthetic(blazor2, "Signaling", "Live_OpenWebTorrent", async (_) => await SignalingLiveTest()));
                     synthetic.AddRange(Synthetic(blazor2, "Signaling", "CrossPlatform_BrowserDesktop", async (page) => await SignalingCrossPlatformTest(page, blazor2)));
                     synthetic.AddRange(Synthetic(blazor2, "Signaling", "RoomIsolation", async (_) => await SignalingRoomIsolationTest(blazor2)));
@@ -837,6 +838,77 @@ namespace PlaywrightMultiTest
             if (rA != msgFromB.Task) throw new Exception("A did not receive from B via new signaling client");
             if (rB != msgFromA.Task) throw new Exception("B did not receive from A via new signaling client");
             LogStatus($"[Signaling Embedded] SUCCESS - A got: {await msgFromB.Task}, B got: {await msgFromA.Task}");
+        }
+
+        /// <summary>
+        /// An ESTABLISHED connection survives re-announces. Two desktop peers connect through the embedded tracker, then B
+        /// re-announces 12 more times, each with fresh offers that A sees. Before the fix, the glare tie-break (lowest offer id
+        /// wins) also applied to a connected incumbent, so each round had ~50% odds of closing the live connection and
+        /// replacing it (SpawnDev.Swarm lost sessions every ~30 s re-announce, 2026-11-29); 12 rounds pass unfixed ~1 in 4096.
+        /// Asserts the original connections stay connected on both sides, no replacement is ever installed, and a message
+        /// still crosses on the ORIGINAL channel afterwards.
+        /// </summary>
+        private static async Task SignalingReAnnounceKeepsConnectionTest(TestableBlazorWasm blazorProj)
+        {
+            var trackerUrl = blazorProj.Server!.Url.TrimEnd('/').Replace("https://", "wss://") + "/announce";
+            var room = SpawnDev.RTC.Signaling.RoomKey.FromString("signaling-reannounce-" + Guid.NewGuid().ToString("N")[..6]);
+            var config = new SpawnDev.RTC.RTCPeerConnectionConfig();
+            var gate = new object();
+            int installsA = 0, installsB = 0;
+            SpawnDev.RTC.IRTCPeerConnection? lastA = null, lastB = null;
+            var lastInstall = DateTime.UtcNow;
+            var channelsA = new List<SpawnDev.RTC.IRTCDataChannel>();
+            var gotOnB = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var handlerA = new SpawnDev.RTC.Signaling.RtcPeerConnectionRoomHandler(config);
+            using var handlerB = new SpawnDev.RTC.Signaling.RtcPeerConnectionRoomHandler(config);
+            // Both peers announce, so the tracker pairs them both ways (a real simultaneous dial): the glare tie-break closes
+            // one connection during setup, which is correct. The test therefore waits for setup to settle and uses the
+            // SURVIVING connections as its baseline (a first version grabbed the first install, which was the loser).
+            handlerA.OnPeerConnection += (pc, _) => { lock (gate) { installsA++; lastA = pc; lastInstall = DateTime.UtcNow; } };
+            handlerB.OnPeerConnection += (pc, _) => { lock (gate) { installsB++; lastB = pc; lastInstall = DateTime.UtcNow; } };
+            handlerA.OnDataChannel += (ch, _) => { lock (gate) channelsA.Add(ch); };
+            handlerB.OnDataChannel += (ch, _) => ch.OnStringMessage += m => gotOnB.TrySetResult(m);
+
+            await using var clientA = new SpawnDev.RTC.Signaling.TrackerSignalingClient(trackerUrl, NewRandomPeerId(), PinTestCert(blazorProj));
+            await using var clientB = new SpawnDev.RTC.Signaling.TrackerSignalingClient(trackerUrl, NewRandomPeerId(), PinTestCert(blazorProj));
+            clientA.Subscribe(room, handlerA);
+            clientB.Subscribe(room, handlerB);
+            await clientA.AnnounceAsync(room, new SpawnDev.RTC.Signaling.AnnounceOptions { Event = "started", NumWant = 5 });
+            await Task.Delay(1000);
+            await clientB.AnnounceAsync(room, new SpawnDev.RTC.Signaling.AnnounceOptions { Event = "started", NumWant = 5 });
+
+            // Settled: both current connections connected, and no install for 3 s.
+            var deadline = DateTime.UtcNow.AddSeconds(45);
+            SpawnDev.RTC.IRTCPeerConnection? a = null, b = null;
+            while (DateTime.UtcNow < deadline)
+            {
+                lock (gate) { a = lastA; b = lastB; }
+                bool quiet; lock (gate) quiet = DateTime.UtcNow - lastInstall > TimeSpan.FromSeconds(3);
+                if (a?.ConnectionState == "connected" && b?.ConnectionState == "connected" && quiet) break;
+                await Task.Delay(200);
+            }
+            if (a?.ConnectionState != "connected" || b?.ConnectionState != "connected") throw new Exception($"never settled: A {a?.ConnectionState}, B {b?.ConnectionState}");
+            SpawnDev.RTC.IRTCDataChannel? channel;
+            int baseA, baseB;
+            lock (gate) { baseA = installsA; baseB = installsB; channel = channelsA.LastOrDefault(c => c.ReadyState == "open"); }
+            if (channel == null) throw new Exception("no open channel on A after setup");
+
+            for (int i = 0; i < 12; i++)
+            {
+                await clientB.AnnounceAsync(room, new SpawnDev.RTC.Signaling.AnnounceOptions { NumWant = 5 });
+                await Task.Delay(700);
+            }
+            await Task.Delay(2000);
+
+            if (a.ConnectionState != "connected" || b.ConnectionState != "connected")
+                throw new Exception($"a re-announce closed the established connection: A {a.ConnectionState}, B {b.ConnectionState}");
+            lock (gate)
+                if (installsA != baseA || installsB != baseB)
+                    throw new Exception($"a re-announce replaced the established connection (installs A {baseA}->{installsA}, B {baseB}->{installsB})");
+            channel.Send("still here");
+            var got = await gotOnB.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            if (got != "still here") throw new Exception($"wrong message: {got}");
+            LogStatus("[Signaling ReAnnounce] SUCCESS - 12 re-announces, original connection kept and still carries messages");
         }
 
         /// <summary>
