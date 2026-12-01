@@ -358,6 +358,11 @@ public sealed class TrackerSignalingClient : ISignalingClient
             try { await Task.WhenAll(owed).ConfigureAwait(false); }
             catch (Exception ex) { OnWarning?.Invoke("Announce after connect failed: " + ex.Message); }
             _ready.TrySetResult();
+            // A restarted tracker may issue credentials under a NEW secret (a rotation usually lands with a restart), so the ones held
+            // now may already be refused: ask again at once instead of at the next scheduled refresh (up to 3/4 of the lifetime).
+            bool refresh;
+            lock (_turnLock) refresh = _keepTurnFresh;
+            if (wasReconnecting && refresh) _ = RefreshTurnCredentialsAsync();
         }
         catch (Exception ex)
         {

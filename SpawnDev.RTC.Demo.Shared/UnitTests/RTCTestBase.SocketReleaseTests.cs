@@ -54,7 +54,8 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
             try
             {
                 var d = ((SpawnDev.RTC.Desktop.DesktopRTCPeerConnection)a).GetIceDiagnostics();
-                Must(d.Contains("ice connected") && d.Contains("local [host/") && d.Contains("remote [") && d.Contains("Succeeded") && d.Contains("sent "),
+                Must(d.Contains("ice connected") && d.Contains("local [host/") && d.Contains("remote [") && d.Contains("Succeeded") && d.Contains("sent ")
+                    && System.Text.RegularExpressions.Regex.IsMatch(d, @"timer ticks [1-9]") && System.Text.RegularExpressions.Regex.IsMatch(d, @"\(total [1-9]") && d.Contains("success ") && (d.Contains("controlling") || d.Contains("controlled")),
                     $"the ICE diagnostics of a connected pair do not describe it: {d}");
             }
             finally

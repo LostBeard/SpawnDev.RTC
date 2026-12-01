@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.5.11 (2026-12-01)
+
+SpawnDev.RTC.Server 2.5.11 ships alongside (no server change); SpawnDev.SIPSorcery 10.0.19.
+
+- Desktop `GetIceDiagnostics()` now includes counters that never reset: the controlling side, the check timer's ticks and last
+  tick, and per pair the total checks sent, the last success and the last nominating check. For SpawnDev.Swarm PLAN item 2a,
+  an intermittent ICE failure whose "sent 1 / sent 0" could not tell a stalled check timer from a succeeded check. Test
+  `PeerConnection_IceDiagnostics_DescribeCandidatesAndPairs` requires them (red-checked).
+- Fix: after a reconnect, a client that asked for tracker-issued TURN credentials with `keepFresh` asks again at once. A
+  restarted tracker may hold a new secret (a rotation usually lands with a restart), so the credentials it held are already
+  refused. Before, it kept them until its scheduled refresh at 3/4 of the lifetime (18 h on the hub). Test
+  `TrackerIssuedTurnCredentials_Reconnect_ReissuedUnderTheNewSecret` (red-checked: without the re-request it keeps the
+  old-secret credentials).
+- Package release notes are one line now; the detail lives here.
+
 ## 2.5.10 (2026-12-01)
 
 SpawnDev.RTC.Server 2.5.10 and SpawnDev.SIPSorcery 10.0.18 ship alongside. **Security: redeploy any server running the TURN server.**

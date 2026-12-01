@@ -1013,6 +1013,42 @@ namespace SpawnDev.RTC.DemoConsole.UnitTests
             finally { turn.Stop(); }
         }
 
+        /// <summary>
+        /// After a reconnect, a keepFresh client asks for TURN credentials at once: the tracker came back with a NEW secret (a
+        /// rotation usually lands with a restart), so the credentials it held are already refused. Before, it waited for its
+        /// scheduled refresh at 3/4 of the lifetime (18 h on the hub).
+        /// </summary>
+        [TestMethod(Timeout = 60000)]
+        public async Task TrackerIssuedTurnCredentials_Reconnect_ReissuedUnderTheNewSecret()
+        {
+            var httpPort = GetFreeTcpPort();
+            var urls = new[] { "turn:127.0.0.1:3478?transport=udp" };
+            var lifetime = TimeSpan.FromMinutes(10);   // no scheduled refresh within the test
+            var app1 = BuildSignalingApp(httpPort, allowedOrigins: null, _ => { }, EphemeralTurnCredentials.Issuer("old-secret-32-bytes-padding-for-the-test!", urls, lifetime));
+            await app1.StartAsync();
+            var peerId = RandomNumberGenerator.GetBytes(20);
+            var client = new SpawnDev.RTC.Signaling.TrackerSignalingClient($"ws://127.0.0.1:{httpPort}/announce", peerId) { ReconnectDelayOverride = TimeSpan.FromSeconds(1) };
+            Microsoft.AspNetCore.Builder.WebApplication? app2 = null;
+            try
+            {
+                var room = SpawnDev.RTC.Signaling.RoomKey.FromBytes(RandomNumberGenerator.GetBytes(20));
+                await client.AnnounceAsync(room, new SpawnDev.RTC.Signaling.AnnounceOptions { Event = "started", NumWant = 0 });
+                var first = await client.RequestTurnCredentialsAsync(keepFresh: true);
+                using (var stopCts = new CancellationTokenSource(TimeSpan.FromSeconds(3))) { try { await app1.StopAsync(stopCts.Token); } catch (OperationCanceledException) { } }
+                await app1.DisposeAsync();
+                for (int i = 0; i < 200 && client.IsConnected; i++) await Task.Delay(25);
+                app2 = BuildSignalingApp(httpPort, allowedOrigins: null, _ => { }, EphemeralTurnCredentials.Issuer("new-secret-32-bytes-padding-for-the-test!", urls, lifetime));
+                await app2.StartAsync();
+                for (int i = 0; i < 200 && client.TurnCredentials!.Credential == first.Credential; i++) await Task.Delay(50);
+                Expect(client.TurnCredentials!.Credential != first.Credential, "after the reconnect the client still held the credentials issued under the old secret");
+            }
+            finally
+            {
+                await client.DisposeAsync();
+                if (app2 != null) { await app2.StopAsync(); await app2.DisposeAsync(); }
+            }
+        }
+
         private static void Expect(bool condition, string message) { if (!condition) throw new Exception(message); }
 
         /// <summary>Unauthenticated Allocate (401 challenge), then an authenticated one; returns the relayed address and the auth state.</summary>
