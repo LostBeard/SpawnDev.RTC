@@ -676,6 +676,83 @@ namespace SpawnDev.RTC.DemoConsole.UnitTests
             }
         }
 
+        // --- TURN credentials issued by the tracker (hub: Geordi / Lore / Tuvok, 2026-12-01) ---------------
+
+        [TestMethod(Timeout = 60000)]
+        public async Task TrackerIssuedTurnCredentials_E2E_RequestAllocateRefreshAndGate()
+        {
+            // The tracker mints TURN credentials for the asking socket's own peer id; a TURN server gated on the same tracker
+            // accepts them while that peer is announced. The client (TrackerSignalingClient) asks over its announce socket and,
+            // with keepFresh, asks again before they expire.
+            var httpPort = GetFreeTcpPort();
+            var turnPort = GetFreeUdpPort();
+            const string sharedSecret = "tracker-issued-creds-secret-32-bytes-ok!";
+            const string realm = "spawndev-rtc-test";
+            var turnUrl = $"turn:127.0.0.1:{turnPort}?transport=udp";
+            var issuer = EphemeralTurnCredentials.Issuer(sharedSecret, new[] { turnUrl }, TimeSpan.FromSeconds(12));
+
+            TrackerSignalingServer tracker = null!;
+            using var app = BuildSignalingApp(httpPort, allowedOrigins: null, t => tracker = t, issuer);
+            await app.StartAsync();
+            var turnCfg = new TurnServerConfig
+            {
+                ListenAddress = IPAddress.Loopback, Port = turnPort, EnableUdp = true, EnableTcp = false, RelayAddress = IPAddress.Loopback,
+                Realm = realm, ResolveHmacKey = EphemeralTurnCredentials.TrackerGatedResolver(sharedSecret, realm, tracker),
+            };
+            using var turn = new TurnServer(turnCfg);
+            turn.Start();
+
+            // A real client peer id with ':' and a non-ASCII byte: a raw id could not be a username's userId.
+            var peerId = RandomNumberGenerator.GetBytes(20);
+            peerId[0] = (byte)':'; peerId[1] = 0xE9;
+            var peerWire = Encoding.Latin1.GetString(peerId);
+            var client = new SpawnDev.RTC.Signaling.TrackerSignalingClient($"ws://127.0.0.1:{httpPort}/announce", peerId);
+            var issued = new List<SpawnDev.RTC.Signaling.TrackerTurnCredentials>();
+            client.OnTurnCredentials += c => { lock (issued) issued.Add(c); };
+            try
+            {
+                for (int i = 0; i < 100 && !client.IsConnected; i++) await Task.Delay(50);
+                if (!client.IsConnected) throw new Exception("the tracker client never connected");
+
+                // 1. Not announced yet: refused.
+                Exception? early = null;
+                try { await client.RequestTurnCredentialsAsync(); } catch (Exception ex) { early = ex; }
+                if (early is not InvalidOperationException) throw new Exception($"credentials before announcing were not refused ({early?.GetType().Name ?? "issued"})");
+
+                // 2. Announce, then ask (keep fresh).
+                var room = SpawnDev.RTC.Signaling.RoomKey.FromBytes(RandomNumberGenerator.GetBytes(20));
+                await client.AnnounceAsync(room, new SpawnDev.RTC.Signaling.AnnounceOptions { Event = "started", NumWant = 0 });
+                for (int i = 0; i < 100 && !tracker.IsPeerConnected(peerWire); i++) await Task.Delay(20);
+                if (!tracker.IsPeerConnected(peerWire)) throw new Exception("the tracker never registered the client's announce");
+                var creds = await client.RequestTurnCredentialsAsync(keepFresh: true);
+                if (creds.Urls.Count != 1 || creds.Urls[0] != turnUrl || creds.TtlSeconds != 12 || !creds.Username.EndsWith(":" + Convert.ToHexString(peerId).ToLowerInvariant()))
+                    throw new Exception($"unexpected credentials: urls [{string.Join(",", creds.Urls)}], ttl {creds.TtlSeconds}, username {creds.Username}");
+
+                // 3. They allocate on the gated TURN server.
+                var relay = await DoTurnAllocateAsync(IPAddress.Loopback, turnPort, creds.Username, realm, creds.Credential);
+                if (relay == null) throw new Exception("the tracker-issued credentials were refused by the tracker-gated TURN server");
+
+                // 4. Refreshed before they expire (3/4 of 12 s = 9 s), with a later expiry, and the new set allocates too.
+                SpawnDev.RTC.Signaling.TrackerTurnCredentials? fresh = null;
+                for (int i = 0; i < 120 && fresh == null; i++) { lock (issued) fresh = issued.FirstOrDefault(c => c.ExpiresAt > creds.ExpiresAt.AddSeconds(1)); await Task.Delay(100); }
+                if (fresh == null) throw new Exception($"no refreshed credentials within 12 s (got {issued.Count})");
+                if (await DoTurnAllocateAsync(IPAddress.Loopback, turnPort, fresh.Username, realm, fresh.Credential) == null)
+                    throw new Exception("the refreshed credentials were refused");
+
+                // 5. Once the client leaves the tracker, its credentials stop working.
+                await client.DisposeAsync();
+                for (int i = 0; i < 100 && tracker.IsPeerConnected(peerWire); i++) await Task.Delay(20);
+                if (await DoTurnAllocateAsync(IPAddress.Loopback, turnPort, fresh.Username, realm, fresh.Credential) != null)
+                    throw new Exception("the credentials still allocated after the client left the tracker");
+            }
+            finally
+            {
+                await client.DisposeAsync();
+                turn.Stop();
+                await app.StopAsync();
+            }
+        }
+
         // --- TURN end-to-end relay forwarding ----------------------------------
 
         [TestMethod(Timeout = 15000)]
@@ -1133,7 +1210,8 @@ namespace SpawnDev.RTC.DemoConsole.UnitTests
         private static Microsoft.AspNetCore.Builder.WebApplication BuildSignalingApp(
             int httpPort,
             IReadOnlyList<string>? allowedOrigins,
-            Action<TrackerSignalingServer> capture)
+            Action<TrackerSignalingServer> capture,
+            Func<string, TurnCredentialGrant?>? turnCredentials = null)
         {
             var builder = Microsoft.AspNetCore.Builder.WebApplication.CreateBuilder();
             builder.Logging.ClearProviders();
@@ -1146,6 +1224,7 @@ namespace SpawnDev.RTC.DemoConsole.UnitTests
             var tracker = app.UseRtcSignaling("/announce", new TrackerServerOptions
             {
                 AllowedOrigins = allowedOrigins,
+                TurnCredentials = turnCredentials,
             });
             capture(tracker);
             return app;

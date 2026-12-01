@@ -285,6 +285,9 @@ public sealed class TrackerSignalingServer
                     case "answer":
                         await RelayAnswerAsync(peer, msg);
                         break;
+                    case "turn_credentials":
+                        await HandleTurnCredentialsAsync(peer);
+                        break;
                     default:
                         Diag($"[{connId}] unknown action '{msg.Action}'");
                         break;
@@ -298,6 +301,38 @@ public sealed class TrackerSignalingServer
             }
         }
         Diag($"[{connId}] receive loop exiting, state={peer.WebSocket.State}");
+    }
+
+    // {"action":"turn_credentials"} on a peer's own socket: credentials for THAT socket's announced peer id only.
+    private async Task HandleTurnCredentialsAsync(SignalingPeer peer)
+    {
+        static string Fail(string reason) => JsonSerializer.Serialize(new Dictionary<string, object> { ["action"] = "turn_credentials", ["failure reason"] = reason });
+        if (_options.TurnCredentials is not { } issue)
+        {
+            await SendTextAsync(peer, Fail("this tracker does not issue TURN credentials"));
+            return;
+        }
+        if (string.IsNullOrEmpty(peer.PeerId))
+        {
+            await SendTextAsync(peer, Fail("announce first: TURN credentials are issued to an announced peer"));
+            return;
+        }
+        TurnCredentialGrant? grant;
+        try { grant = issue(peer.PeerId); }
+        catch (Exception ex) { _options.Log?.Invoke($"[RTC.Server] TURN credential issuer failed: {ex.Message}"); grant = null; }
+        if (grant == null)
+        {
+            await SendTextAsync(peer, Fail("TURN credentials refused"));
+            return;
+        }
+        await SendTextAsync(peer, JsonSerializer.Serialize(new Dictionary<string, object>
+        {
+            ["action"] = "turn_credentials",
+            ["urls"] = grant.Urls,
+            ["username"] = grant.Username,
+            ["credential"] = grant.Credential,
+            ["ttl"] = grant.TtlSeconds,
+        }));
     }
 
     private async Task HandleAnnounceAsync(SignalingPeer peer, WireMessage msg)

@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.5.5 (2026-12-01)
+
+SpawnDev.RTC.Server 2.5.5 ships alongside; SpawnDev.SIPSorcery 10.0.15 (unchanged). Additive.
+
+- **The tracker issues TURN credentials** (for the hub: SpawnGen and SpawnWear had no TURN because nothing minted the short-lived
+  credentials its tracker-gated TURN server expects; design by Tuvok, Lore and Geordi).
+  - Server: `TrackerServerOptions.TurnCredentials` (an issuer; null = not offered). A peer sends `{"action":"turn_credentials"}`
+    on its OWN announce WebSocket and gets `{action, urls, username, credential, ttl}` for that socket's announced peer id only:
+    holding the socket is the proof of identity, so no HTTP endpoint keyed by a (public) peer id is needed. Not announced, or
+    not offered: a `failure reason`. `EphemeralTurnCredentials.Issuer(secret, urls, lifetime)` builds the issuer.
+  - `EphemeralTurnCredentials.UserIdForPeer`: the username's userId is the peer id in hex, because a raw 20-byte peer id may
+    hold ':' or non-ASCII bytes. `TrackerGatedResolver` accepts the hex form as well as the raw one.
+  - Client: `TrackerSignalingClient.RequestTurnCredentialsAsync(keepFresh)`, `OnTurnCredentials`, `TurnCredentials`
+    (`TrackerTurnCredentials`). With keepFresh it asks again at 3/4 of each lifetime.
+  - Test `TrackerIssuedTurnCredentials_E2E_RequestAllocateRefreshAndGate` (a real tracker, a real tracker-gated TURN server and
+    the real client, with a peer id holding ':' and a non-ASCII byte): refused before announcing, allocates while announced,
+    refreshed before expiry, refused after the client leaves. Red-checked: the resolver without the hex form refuses the
+    credentials; without refresh no second set arrives.
+
 ## 2.5.4 (2026-12-01)
 
 On SpawnDev.SIPSorcery 10.0.15. SpawnDev.RTC.Server 2.5.4 ships alongside.

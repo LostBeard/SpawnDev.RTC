@@ -133,6 +133,17 @@ public sealed class TrackerSignalingClient : ISignalingClient
     public event Action<string>? OnWarning;
     public event Action<RoomKey, SignalingSwarmStats>? OnSwarmStats;
 
+    /// <summary>Raised for every set of TURN credentials the tracker issues to this client (including each refresh).</summary>
+    public event Action<TrackerTurnCredentials>? OnTurnCredentials;
+
+    /// <summary>The latest TURN credentials the tracker issued to this client, or null.</summary>
+    public TrackerTurnCredentials? TurnCredentials { get; private set; }
+
+    private TaskCompletionSource<TrackerTurnCredentials>? _turnRequest;
+    private readonly object _turnLock = new();
+    private Timer? _turnRefreshTimer;
+    private bool _keepTurnFresh;
+
     // ========================
     // CONSTRUCTOR
     // ========================
@@ -393,6 +404,8 @@ public sealed class TrackerSignalingClient : ISignalingClient
 
             if (action == "announce")
                 _ = OnAnnounceResponseAsync(root.Clone());
+            else if (action == "turn_credentials")
+                OnTurnCredentialsResponse(root);
             else if (action == "scrape")
             {
                 // Scrape responses not surfaced yet. Future work.
@@ -401,6 +414,95 @@ public sealed class TrackerSignalingClient : ISignalingClient
                 _ = OnAnnounceResponseAsync(root.Clone());
             else if (VerboseLogging)
                 Console.WriteLine($"[TrackerSignaling] Unknown action from {AnnounceUrl}: {action ?? "(none)"}");
+        }
+    }
+
+    /// <summary>
+    /// Asks the tracker for TURN credentials over this client's own announce socket (<c>{"action":"turn_credentials"}</c>). The
+    /// tracker issues them for this client's peer id only, and a tracker-gated TURN server accepts them only while this client is
+    /// announced, so call it after <see cref="AnnounceAsync"/>. With <paramref name="keepFresh"/>, the client asks again at three
+    /// quarters of each lifetime and raises <see cref="OnTurnCredentials"/> with the new set (a failed refresh is reported through
+    /// <see cref="OnWarning"/> and retried at the next interval). Throws <see cref="InvalidOperationException"/> when the tracker
+    /// refuses (not offered, not announced) and <see cref="TimeoutException"/> when it does not answer in <paramref name="timeout"/>.
+    /// </summary>
+    public async Task<TrackerTurnCredentials> RequestTurnCredentialsAsync(bool keepFresh = false, TimeSpan? timeout = null, CancellationToken ct = default)
+    {
+        if (Destroyed) throw new ObjectDisposedException(nameof(TrackerSignalingClient));
+        if (!IsConnected) throw new InvalidOperationException("The tracker socket is not connected.");
+        TaskCompletionSource<TrackerTurnCredentials> tcs;
+        lock (_turnLock)
+        {
+            if (keepFresh) _keepTurnFresh = true;
+            tcs = _turnRequest ??= new TaskCompletionSource<TrackerTurnCredentials>(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+        await SendAsync(new TurnCredentialsRequest(), ct).ConfigureAwait(false);
+        var wait = timeout ?? TimeSpan.FromSeconds(10);
+        var done = await Task.WhenAny(tcs.Task, Task.Delay(wait, ct)).ConfigureAwait(false);
+        if (done != tcs.Task)
+        {
+            lock (_turnLock) if (ReferenceEquals(_turnRequest, tcs)) _turnRequest = null;
+            ct.ThrowIfCancellationRequested();
+            throw new TimeoutException($"The tracker did not answer the TURN credentials request within {wait.TotalSeconds:0} s.");
+        }
+        return await tcs.Task.ConfigureAwait(false);
+    }
+
+    private sealed class TurnCredentialsRequest
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("action")]
+        public string Action { get; set; } = "turn_credentials";
+    }
+
+    private void OnTurnCredentialsResponse(JsonElement data)
+    {
+        TaskCompletionSource<TrackerTurnCredentials>? pending;
+        lock (_turnLock) { pending = _turnRequest; _turnRequest = null; }
+        if (data.TryGetProperty("failure reason", out var fail))
+        {
+            var reason = fail.GetString() ?? "refused";
+            if (pending != null) pending.TrySetException(new InvalidOperationException($"TURN credentials refused by the tracker: {reason}"));
+            else OnWarning?.Invoke($"TURN credentials refused by the tracker: {reason}");
+            return;
+        }
+        TrackerTurnCredentials creds;
+        try
+        {
+            var urls = data.GetProperty("urls").EnumerateArray().Select(u => u.GetString() ?? "").Where(u => u.Length > 0).ToArray();
+            var ttl = data.GetProperty("ttl").GetInt32();
+            creds = new TrackerTurnCredentials(urls, data.GetProperty("username").GetString() ?? "", data.GetProperty("credential").GetString() ?? "",
+                ttl, DateTimeOffset.UtcNow.AddSeconds(ttl));
+        }
+        catch (Exception ex)
+        {
+            pending?.TrySetException(new InvalidOperationException("Malformed TURN credentials from the tracker: " + ex.Message));
+            return;
+        }
+        TurnCredentials = creds;
+        pending?.TrySetResult(creds);
+        OnTurnCredentials?.Invoke(creds);
+        bool refresh;
+        lock (_turnLock) refresh = _keepTurnFresh && !Destroyed;
+        if (refresh)
+        {
+            var due = TimeSpan.FromSeconds(Math.Max(1, creds.TtlSeconds * 0.75));
+            _turnRefreshTimer?.Dispose();
+            _turnRefreshTimer = new Timer(_ => _ = RefreshTurnCredentialsAsync(), null, due, Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    private async Task RefreshTurnCredentialsAsync()
+    {
+        if (Destroyed) return;
+        try { await RequestTurnCredentialsAsync().ConfigureAwait(false); }
+        catch (Exception ex)
+        {
+            OnWarning?.Invoke("TURN credentials refresh failed: " + ex.Message);
+            // Try again a little later; the current credentials stay valid until their expiry.
+            if (!Destroyed)
+            {
+                _turnRefreshTimer?.Dispose();
+                _turnRefreshTimer = new Timer(_ => _ = RefreshTurnCredentialsAsync(), null, TimeSpan.FromSeconds(5), Timeout.InfiniteTimeSpan);
+            }
         }
     }
 
@@ -627,6 +729,8 @@ public sealed class TrackerSignalingClient : ISignalingClient
 
         _reconnectTimer?.Dispose();
         _announceTimer?.Dispose();
+        _turnRefreshTimer?.Dispose();
+        lock (_turnLock) { _turnRequest?.TrySetException(new ObjectDisposedException(nameof(TrackerSignalingClient))); _turnRequest = null; }
         _readCts?.Cancel();
 
         foreach (var kvp in _pendingOffers)
@@ -645,3 +749,11 @@ public sealed class TrackerSignalingClient : ISignalingClient
         _socketPool.TryRemove(new KeyValuePair<string, TrackerSignalingClient>(poolKey, this));
     }
 }
+
+/// <summary>TURN credentials a tracker issued to one client (<see cref="TrackerSignalingClient.RequestTurnCredentialsAsync"/>).</summary>
+/// <param name="Urls">The TURN server URLs, for an ICE server entry.</param>
+/// <param name="Username">The ephemeral username.</param>
+/// <param name="Credential">The password.</param>
+/// <param name="TtlSeconds">Their lifetime when issued.</param>
+/// <param name="ExpiresAt">When they expire (local clock).</param>
+public sealed record TrackerTurnCredentials(IReadOnlyList<string> Urls, string Username, string Credential, int TtlSeconds, DateTimeOffset ExpiresAt);

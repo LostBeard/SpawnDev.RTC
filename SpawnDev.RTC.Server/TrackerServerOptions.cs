@@ -77,4 +77,20 @@ public sealed class TrackerServerOptions
     /// </para>
     /// </summary>
     public IReadOnlyList<string>? AllowedOrigins { get; set; }
+
+    /// <summary>
+    /// Issues TURN credentials to a peer that asks on its own announce WebSocket (<c>{"action":"turn_credentials"}</c>), or null to
+    /// not offer them (the default; the request is then answered with a failure reason). The argument is that socket's announced
+    /// peer id (the tracker's wire form), so a peer can only ever get credentials for itself: holding the socket is the proof of
+    /// identity, and a TURN server using <see cref="EphemeralTurnCredentials.TrackerGatedResolver"/> on this tracker accepts them
+    /// only while that peer stays announced. Usually <see cref="EphemeralTurnCredentials.Issuer"/>. Return null to refuse a peer.
+    /// </summary>
+    public Func<string, TurnCredentialGrant?>? TurnCredentials { get; set; }
 }
+
+/// <summary>TURN credentials the tracker issues to one announced peer (<see cref="TrackerServerOptions.TurnCredentials"/>).</summary>
+/// <param name="Urls">The TURN server URLs, e.g. <c>turn:hub.example.com:3478?transport=udp</c>.</param>
+/// <param name="Username">The ephemeral username (<c>expiry:userId</c>).</param>
+/// <param name="Credential">The HMAC password.</param>
+/// <param name="TtlSeconds">How long they are valid; the client asks again before then.</param>
+public sealed record TurnCredentialGrant(IReadOnlyList<string> Urls, string Username, string Credential, int TtlSeconds);

@@ -163,6 +163,45 @@ public static class EphemeralTurnCredentials
     /// passing their tracker peerId as the <c>userId</c> argument.
     /// </para>
     /// </summary>
+    /// <summary>
+    /// The userId <see cref="Issuer"/> puts in a username for a tracker peer id: the peer id's bytes (the tracker's latin1 wire
+    /// string) as lower-case hex. <see cref="TrackerGatedResolver"/> accepts this form as well as the raw peer id.
+    /// </summary>
+    public static string UserIdForPeer(string trackerPeerId)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(trackerPeerId);
+        return Convert.ToHexString(System.Text.Encoding.Latin1.GetBytes(trackerPeerId)).ToLowerInvariant();
+    }
+
+    private static bool TryPeerIdFromHex(string userId, out string peerId)
+    {
+        peerId = "";
+        if (userId.Length == 0 || userId.Length % 2 != 0 || userId.Length > 200) return false;
+        foreach (var c in userId) if (!Uri.IsHexDigit(c)) return false;
+        peerId = System.Text.Encoding.Latin1.GetString(Convert.FromHexString(userId));
+        return true;
+    }
+
+    /// <summary>
+    /// A <see cref="TrackerServerOptions.TurnCredentials"/> issuer: credentials for the asking peer, from <see cref="Generate"/> with
+    /// <paramref name="sharedSecret"/> (the TURN server's <c>EphemeralCredentialSharedSecret</c>), the peer's id as the userId
+    /// (<see cref="UserIdForPeer"/>), valid for <paramref name="lifetime"/>, with the TURN <paramref name="urls"/> clients should use.
+    /// Pair it with <see cref="TrackerGatedResolver"/> on the same tracker so the credentials work only while the peer is announced.
+    /// </summary>
+    public static Func<string, TurnCredentialGrant?> Issuer(string sharedSecret, IReadOnlyList<string> urls, TimeSpan lifetime)
+    {
+        if (string.IsNullOrEmpty(sharedSecret)) throw new ArgumentException("sharedSecret is required", nameof(sharedSecret));
+        if (urls is not { Count: > 0 }) throw new ArgumentException("at least one TURN url is required", nameof(urls));
+        if (lifetime < TimeSpan.FromSeconds(10)) throw new ArgumentException("lifetime must be at least 10 s", nameof(lifetime));
+        var urlList = urls.ToArray();
+        return peerId =>
+        {
+            if (string.IsNullOrEmpty(peerId)) return null;
+            var (username, password) = Generate(sharedSecret, UserIdForPeer(peerId), lifetime);
+            return new TurnCredentialGrant(urlList, username, password, (int)lifetime.TotalSeconds);
+        };
+    }
+
     public static Func<string, byte[]?> TrackerGatedResolver(
         string sharedSecret,
         string realm,
@@ -183,7 +222,9 @@ public static class EphemeralTurnCredentials
 
             // Gate: peer must be tracker-connected. Belt-and-suspenders: even with
             // a valid HMAC + unexpired username, reject if they aren't announced.
-            if (!tracker.IsPeerConnected(userId)) return null;
+            // The userId is the announced peer id as is, or its hex form (what Issuer mints: a raw 20-byte
+            // peer id may contain ':' or non-ASCII bytes, which a username cannot carry).
+            if (!tracker.IsPeerConnected(userId) && !(TryPeerIdFromHex(userId, out var raw) && tracker.IsPeerConnected(raw))) return null;
 
             return ResolveLongTermKey(sharedSecret, realm, username);
         };
