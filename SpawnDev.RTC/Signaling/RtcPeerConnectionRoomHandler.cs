@@ -55,6 +55,15 @@ public class RtcPeerConnectionRoomHandler : ISignalingRoomHandler, IDisposable
     public RTCPeerConnectionConfig? Config => _config;
 
     /// <summary>
+    /// Optional: supplies the config for EACH new peer connection, in place of <see cref="Config"/> (which is used when this is
+    /// null or returns null). For settings that change over time, such as short-lived TURN credentials a tracker issues and
+    /// refreshes: every connection made after a refresh gets the new ones.
+    /// </summary>
+    public Func<RTCPeerConnectionConfig?>? ConfigProvider { get; set; }
+
+    private RTCPeerConnectionConfig? CurrentConfig() => ConfigProvider?.Invoke() ?? _config;
+
+    /// <summary>
     /// Optional hook invoked right after an <see cref="IRTCPeerConnection"/> is created, before any
     /// offer/answer is generated. Caller can attach tracks, additional data channels, or event wiring.
     /// The <see cref="string"/> argument is the remote peer id (hex), or <see cref="string.Empty"/>
@@ -93,7 +102,7 @@ public class RtcPeerConnectionRoomHandler : ISignalingRoomHandler, IDisposable
         {
             ct.ThrowIfCancellationRequested();
 
-            var pc = RTCPeerConnectionFactory.Create(_config);
+            var pc = RTCPeerConnectionFactory.Create(CurrentConfig());
             var dc = pc.CreateDataChannel(DataChannelLabel);
 
             if (OnPeerConnectionCreated != null)
@@ -127,7 +136,7 @@ public class RtcPeerConnectionRoomHandler : ISignalingRoomHandler, IDisposable
         // TryInstallPeer re-decides authoritatively under the lock.
         if (_peers.TryGetValue(remoteHex, out var seen) && !Displaces(offerIdHex, seen)) return null;
 
-        var pc = RTCPeerConnectionFactory.Create(_config);
+        var pc = RTCPeerConnectionFactory.Create(CurrentConfig());
         WirePeer(pc, remoteHex);
 
         if (OnPeerConnectionCreated != null)

@@ -49,8 +49,52 @@ namespace SpawnDev.RTC.Desktop
             {
                 var desc = NativeConnection.localDescription;
                 if (desc == null) return null;
-                return new RTCSessionDescriptionInit { Type = desc.type.ToString(), Sdp = desc.sdp?.ToString() ?? "" };
+                return new RTCSessionDescriptionInit { Type = desc.type.ToString(), Sdp = WithGatheredCandidates(desc.sdp?.ToString() ?? "") };
             }
+        }
+
+        // Candidates this connection gathered (onicecandidate), so LocalDescription includes them as a browser's does.
+        private readonly List<RTCIceCandidate> _gathered = new();
+
+        /// <summary>
+        /// SIPSorcery's local SDP is the one built at CreateOffer/CreateAnswer: candidates gathered afterwards (server-reflexive,
+        /// TURN relay) only reach the app as onicecandidate events. A browser's localDescription includes every candidate
+        /// gathered so far, and non-trickle signaling (a WebTorrent tracker, which carries one full SDP) depends on it: without
+        /// this a desktop peer never advertised its TURN relay candidates through a tracker. Adds each gathered candidate not
+        /// already present (same protocol, address, port and type) to its media section.
+        /// </summary>
+        private string WithGatheredCandidates(string sdp)
+        {
+            RTCIceCandidate[] gathered;
+            lock (_gathered) gathered = _gathered.ToArray();
+            if (gathered.Length == 0 || sdp.Length == 0) return sdp;
+            static string Key(string protocol, string address, string port, string type) =>
+                $"{protocol.ToLowerInvariant()}|{address.ToLowerInvariant()}|{port}|{type.ToLowerInvariant()}";
+            var lines = sdp.Split(new[] { "\r\n" }, StringSplitOptions.None).ToList();
+            var present = new HashSet<string>();
+            foreach (var line in lines)
+            {
+                if (!line.StartsWith("a=candidate:", StringComparison.Ordinal)) continue;
+                var t = line.Substring("a=candidate:".Length).Split(' ');
+                if (t.Length >= 8) present.Add(Key(t[2], t[4], t[5], t[7]));
+            }
+            var mLines = lines.Select((l, i) => (l, i)).Where(x => x.l.StartsWith("m=", StringComparison.Ordinal)).Select(x => x.i).ToList();
+            if (mLines.Count == 0) return sdp;
+            var added = 0;
+            foreach (var c in gathered)
+            {
+                var text = c.ToString();
+                if (text.StartsWith("candidate:", StringComparison.Ordinal)) text = text.Substring("candidate:".Length);
+                if (!present.Add(Key(c.protocol.ToString(), c.address ?? "", c.port.ToString(), c.type.ToString()))) continue;
+                // The end of the candidate's media section (BUNDLE puts every candidate in the first one).
+                var section = Math.Min(c.sdpMLineIndex, mLines.Count - 1);
+                var end = section + 1 < mLines.Count ? mLines[section + 1] : lines.Count;
+                while (end > mLines[section] + 1 && lines[end - 1].Length == 0) end--;
+                lines.Insert(end, "a=candidate:" + text);
+                for (int k = section + 1; k < mLines.Count; k++) mLines[k]++;
+                added++;
+            }
+            return added == 0 ? sdp : string.Join("\r\n", lines);
         }
 
         public RTCSessionDescriptionInit? RemoteDescription
@@ -491,6 +535,7 @@ namespace SpawnDev.RTC.Desktop
 
         private void HandleIceCandidate(RTCIceCandidate candidate)
         {
+            if (candidate != null) lock (_gathered) _gathered.Add(candidate);
             OnIceCandidate?.Invoke(new RTCIceCandidateInit
             {
                 Candidate = candidate.ToString(),

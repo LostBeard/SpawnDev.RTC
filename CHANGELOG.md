@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.5.9 (2026-12-01)
+
+SpawnDev.RTC.Server 2.5.9 ships alongside (no server change); SpawnDev.SIPSorcery 10.0.17 (unchanged). For Swarm's tracker TURN
+(Lore, SpawnGen).
+
+- **Desktop `LocalDescription` includes gathered candidates.** SIPSorcery's local SDP is the one built at CreateOffer or
+  CreateAnswer. Candidates gathered afterwards (server-reflexive, TURN relay) only reached the app as `OnIceCandidate` events.
+  A browser's `localDescription` includes every candidate gathered so far, and non-trickle signaling depends on that: a
+  WebTorrent tracker carries one full SDP, which `RtcPeerConnectionRoomHandler` reads once gathering completes. So a desktop
+  peer never advertised its relay candidate through a tracker, and TURN could not help it there. Each gathered candidate not
+  already present (same protocol, address, port and type) is now added to its media section.
+- `RtcPeerConnectionRoomHandler.ConfigProvider`: supplies the config for EACH new peer connection (falls back to `Config`), for
+  settings that change over time such as a tracker's refreshing TURN credentials.
+- Tests: `Desktop_LocalDescription_IncludesGatheredRelayCandidates` (host and relay, each once) and
+  `RoomHandler_ConfigProvider_UsedForEachNewConnection` (asked once per connection; each offer carries the provider's relay
+  candidate, on an unreachable relay address so only the provider's server could have produced it). Red-checked: without the
+  gathered candidates both fail; with the provider ignored the provider test fails.
+
 ## 2.5.8 (2026-12-01)
 
 SpawnDev.RTC.Server 2.5.8 and SpawnDev.SIPSorcery 10.0.17 ship alongside. Found live on the hub by Geordi.

@@ -862,6 +862,86 @@ namespace SpawnDev.RTC.DemoConsole.UnitTests
             finally { pc1.Close(); pc2.Close(); turn.Stop(); }
         }
 
+        /// <summary>
+        /// RtcPeerConnectionRoomHandler.ConfigProvider supplies each new connection's config (Swarm's tracker TURN credentials,
+        /// which refresh): an offer made through a handler whose fixed config is null, with a provider returning a relay-only
+        /// config with a TURN server, carries that server's relay candidate; the provider is asked once per connection.
+        /// </summary>
+        [TestMethod(Timeout = 60000)]
+        public async Task RoomHandler_ConfigProvider_UsedForEachNewConnection()
+        {
+            const string realm = "spawndev-rtc-test", user = "provider-user", pass = "provider-pass";
+            var turnPort = GetFreeUdpPort();
+            using var turn = new TurnServer(new TurnServerConfig
+            {
+                ListenAddress = IPAddress.Loopback, Port = turnPort, EnableUdp = true, EnableTcp = false,
+                RelayAddress = UnreachableRelayAddress, Username = user, Password = pass, Realm = realm,
+            });
+            turn.Start();
+            var asked = 0;
+            using var handler = new SpawnDev.RTC.Signaling.RtcPeerConnectionRoomHandler(null)
+            {
+                ConfigProvider = () =>
+                {
+                    Interlocked.Increment(ref asked);
+                    return new SpawnDev.RTC.RTCPeerConnectionConfig
+                    {
+                        IceServers = new[] { new SpawnDev.RTC.RTCIceServerConfig { Urls = new[] { $"turn:127.0.0.1:{turnPort}?transport=udp" }, Username = user, Credential = pass } },
+                        IceTransportPolicy = "relay",
+                    };
+                },
+            };
+            try
+            {
+                var offers = await handler.CreateOffersAsync(2, CancellationToken.None);
+                Expect(offers.Count == 2, $"expected 2 offers, got {offers.Count}");
+                Expect(asked == 2, $"the provider was asked {asked} times for 2 connections");
+                foreach (var o in offers)
+                    Expect(o.OfferSdp.Contains("typ relay") && o.OfferSdp.Contains(UnreachableRelayAddress.ToString()), $"an offer has no relay candidate from the provider's TURN server: {o.OfferSdp.Replace("\r\n", " | ")}");
+            }
+            finally { turn.Stop(); }
+        }
+
+        /// <summary>
+        /// The desktop LocalDescription includes candidates gathered after CreateOffer, as a browser's does: with a TURN server
+        /// configured, the SDP read once gathering completes carries the relay candidate as well as the host ones, each once.
+        /// (Tracker signaling sends one full SDP and cannot trickle; before this a desktop peer never advertised its relay.)
+        /// </summary>
+        [TestMethod(Timeout = 60000)]
+        public async Task Desktop_LocalDescription_IncludesGatheredRelayCandidates()
+        {
+            const string realm = "spawndev-rtc-test", user = "sdp-user", pass = "sdp-pass";
+            var turnPort = GetFreeUdpPort();
+            using var turn = new TurnServer(new TurnServerConfig
+            {
+                ListenAddress = IPAddress.Loopback, Port = turnPort, EnableUdp = true, EnableTcp = false,
+                RelayAddress = UnreachableRelayAddress, Username = user, Password = pass, Realm = realm,
+            });
+            turn.Start();
+            using var pc = SpawnDev.RTC.RTCPeerConnectionFactory.Create(new SpawnDev.RTC.RTCPeerConnectionConfig
+            {
+                IceServers = new[] { new SpawnDev.RTC.RTCIceServerConfig { Urls = new[] { $"turn:127.0.0.1:{turnPort}?transport=udp" }, Username = user, Credential = pass } },
+            });
+            try
+            {
+                pc.CreateDataChannel("sdp");
+                var complete = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                pc.OnIceGatheringStateChange += s => { if (s == "complete") complete.TrySetResult(); };
+                var offer = await pc.CreateOffer();
+                await pc.SetLocalDescription(offer);
+                if (pc.IceGatheringState == "complete") complete.TrySetResult();
+                await Task.WhenAny(complete.Task, Task.Delay(10000));
+                var lines = (pc.LocalDescription?.Sdp ?? "").Split("\r\n").Where(l => l.StartsWith("a=candidate:")).ToList();
+                Expect(lines.Any(l => l.Contains(" typ relay") && l.Contains(UnreachableRelayAddress.ToString())), $"no relay candidate in the local description: {string.Join(" | ", lines)}");
+                Expect(lines.Any(l => l.Contains(" typ host")), $"no host candidate in the local description: {string.Join(" | ", lines)}");
+                var keys = lines.Select(l => { var t = l.Substring("a=candidate:".Length).Split(' '); return $"{t[2]}|{t[4]}|{t[5]}|{t[7]}".ToLowerInvariant(); }).ToList();
+                Expect(keys.Count == keys.Distinct().Count(), $"a candidate appears twice: {string.Join(" | ", lines)}");
+            }
+            finally { pc.Close(); turn.Stop(); }
+        }
+
+        private static void Expect(bool condition, string message) { if (!condition) throw new Exception(message); }
+
         /// <summary>Unauthenticated Allocate (401 challenge), then an authenticated one; returns the relayed address and the auth state.</summary>
         private static async Task<(IPEndPoint Relay, byte[] Nonce, byte[] RealmBytes)> AllocateRelayAsync(UdpClient udp, IPEndPoint turn, string user, string realm, string pass)
         {
