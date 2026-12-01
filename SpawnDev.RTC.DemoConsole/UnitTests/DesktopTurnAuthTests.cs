@@ -753,6 +753,167 @@ namespace SpawnDev.RTC.DemoConsole.UnitTests
             }
         }
 
+        // --- Two allocations on the same server reach each other without hairpinning (Geordi, live hub, 2026-12-01) ---
+        // RelayAddress is 203.0.113.1 (TEST-NET-3, never routed): this machine cannot send to it, exactly like a hub behind a NAT
+        // without UDP hairpinning sending to its own public IP. Data between two of its allocations must be delivered inside the
+        // server. Before SIPSorcery 10.0.17 it was sent to the relay address and lost.
+
+        private static readonly IPAddress UnreachableRelayAddress = IPAddress.Parse("203.0.113.1");
+
+        [TestMethod(Timeout = 30000)]
+        public async Task TurnRelay_E2E_TwoAllocationsOnSameServer_ReachEachOther()
+        {
+            const string realm = "spawndev-rtc-test", user = "hairpin-user", pass = "hairpin-pass";
+            var turnPort = GetFreeUdpPort();
+            using var turn = new TurnServer(new TurnServerConfig
+            {
+                ListenAddress = IPAddress.Loopback, Port = turnPort, EnableUdp = true, EnableTcp = false,
+                RelayAddress = UnreachableRelayAddress, Username = user, Password = pass, Realm = realm,
+            });
+            turn.Start();
+            var turnEp = new IPEndPoint(IPAddress.Loopback, turnPort);
+            try
+            {
+                using var udpA = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+                using var udpB = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+                var a = await AllocateRelayAsync(udpA, turnEp, user, realm, pass);
+                var b = await AllocateRelayAsync(udpB, turnEp, user, realm, pass);
+                if (!a.Relay.Address.Equals(UnreachableRelayAddress) || !b.Relay.Address.Equals(UnreachableRelayAddress))
+                    throw new Exception($"unexpected relayed addresses {a.Relay} / {b.Relay}");
+                var authA = (user, realm, pass, a.Nonce, a.RealmBytes);
+                var authB = (user, realm, pass, b.Nonce, b.RealmBytes);
+                Expect(await TurnRequestAsync(udpA, turnEp, STUNMessageTypesEnum.CreatePermission, authA, PeerAttr(b.Relay)), STUNMessageTypesEnum.CreatePermissionSuccessResponse, null, "A's CreatePermission");
+                Expect(await TurnRequestAsync(udpB, turnEp, STUNMessageTypesEnum.CreatePermission, authB, PeerAttr(a.Relay)), STUNMessageTypesEnum.CreatePermissionSuccessResponse, null, "B's CreatePermission");
+
+                // 1. A Send indication to B's relayed address arrives at B as a Data indication from A's relayed address.
+                var p1 = Encoding.UTF8.GetBytes("send-indication-from-A");
+                await SendIndicationAsync(udpA, turnEp, b.Relay, p1);
+                var got1 = await ReceiveRelayedAsync(udpB);
+                if (got1 is not { Channel: null } || !got1.Value.Payload.SequenceEqual(p1) || !a.Relay.Equals(got1.Value.From))
+                    throw new Exception($"B did not get A's Send indication as a Data indication from {a.Relay} (got {Describe(got1)})");
+
+                // 2. Once B binds a channel to A's relayed address, the same arrives as ChannelData on that channel.
+                Expect(await TurnRequestAsync(udpB, turnEp, STUNMessageTypesEnum.ChannelBind, authB, ChannelAttr(0x4000), PeerAttr(a.Relay)), STUNMessageTypesEnum.ChannelBindSuccessResponse, null, "B's ChannelBind");
+                var p2 = Encoding.UTF8.GetBytes("send-indication-after-bind");
+                await SendIndicationAsync(udpA, turnEp, b.Relay, p2);
+                var got2 = await ReceiveRelayedAsync(udpB);
+                if (got2 is not { Channel: 0x4000 } || !got2.Value.Payload.SequenceEqual(p2))
+                    throw new Exception($"B did not get A's data on channel 0x4000 (got {Describe(got2)})");
+
+                // 3. A's own ChannelData (A bound 0x4001 to B's relayed address) is delivered too, the other relay path.
+                Expect(await TurnRequestAsync(udpA, turnEp, STUNMessageTypesEnum.ChannelBind, authA, ChannelAttr(0x4001), PeerAttr(b.Relay)), STUNMessageTypesEnum.ChannelBindSuccessResponse, null, "A's ChannelBind");
+                var p3 = Encoding.UTF8.GetBytes("channel-data-from-A!");
+                var frame = new byte[4 + p3.Length];
+                frame[0] = 0x40; frame[1] = 0x01; frame[2] = (byte)(p3.Length >> 8); frame[3] = (byte)p3.Length;
+                Buffer.BlockCopy(p3, 0, frame, 4, p3.Length);
+                await udpA.SendAsync(frame, frame.Length, turnEp);
+                var got3 = await ReceiveRelayedAsync(udpB);
+                if (got3 is not { Channel: 0x4000 } || !got3.Value.Payload.SequenceEqual(p3))
+                    throw new Exception($"B did not get A's ChannelData (got {Describe(got3)})");
+            }
+            finally { turn.Stop(); }
+        }
+
+        [TestMethod(Timeout = 60000)]
+        public async Task TurnRelay_E2E_RelayOnlyPeers_SameServer_DataChannelOpens()
+        {
+            // Geordi's live hub case end to end: two desktop peer connections, iceTransportPolicy "relay", one TURN server whose
+            // relayed address this machine cannot reach. ICE, DTLS, SCTP and the data channel all run through internal delivery.
+            const string realm = "spawndev-rtc-test", user = "relay-only-user", pass = "relay-only-pass";
+            var turnPort = GetFreeUdpPort();
+            using var turn = new TurnServer(new TurnServerConfig
+            {
+                ListenAddress = IPAddress.Loopback, Port = turnPort, EnableUdp = true, EnableTcp = false,
+                RelayAddress = UnreachableRelayAddress, Username = user, Password = pass, Realm = realm,
+            });
+            turn.Start();
+            var config = new SpawnDev.RTC.RTCPeerConnectionConfig
+            {
+                IceServers = new[] { new SpawnDev.RTC.RTCIceServerConfig { Urls = new[] { $"turn:127.0.0.1:{turnPort}?transport=udp" }, Username = user, Credential = pass } },
+                IceTransportPolicy = "relay",
+            };
+            using var pc1 = SpawnDev.RTC.RTCPeerConnectionFactory.Create(config);
+            using var pc2 = SpawnDev.RTC.RTCPeerConnectionFactory.Create(config);
+            string Diag() => $"pc1 {pc1.ConnectionState}/{pc1.IceConnectionState} [{((SpawnDev.RTC.Desktop.DesktopRTCPeerConnection)pc1).GetIceDiagnostics()}] pc2 {pc2.ConnectionState}/{pc2.IceConnectionState} [{((SpawnDev.RTC.Desktop.DesktopRTCPeerConnection)pc2).GetIceDiagnostics()}]";
+            try
+            {
+                pc1.OnIceCandidate += c => { if (c != null) _ = pc2.AddIceCandidate(c); };
+                pc2.OnIceCandidate += c => { if (c != null) _ = pc1.AddIceCandidate(c); };
+                var received = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+                pc2.OnDataChannel += ch => ch.OnStringMessage += m => received.TrySetResult(m);
+                var dc1 = pc1.CreateDataChannel("relay-only");
+                var open = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                dc1.OnOpen += () => open.TrySetResult();
+                var offer = await pc1.CreateOffer();
+                await pc1.SetLocalDescription(offer);
+                await pc2.SetRemoteDescription(offer);
+                var answer = await pc2.CreateAnswer();
+                await pc2.SetLocalDescription(answer);
+                await pc1.SetRemoteDescription(answer);
+                if (dc1.ReadyState == "open") open.TrySetResult();
+                if (await Task.WhenAny(open.Task, Task.Delay(30000)) != open.Task)
+                    throw new Exception($"the relay-only data channel did not open within 30 s: {Diag()}");
+                dc1.Send("through-the-relay");
+                if (await Task.WhenAny(received.Task, Task.Delay(10000)) != received.Task || await received.Task != "through-the-relay")
+                    throw new Exception($"the message did not arrive over the relay-only channel: {Diag()}");
+                var d = ((SpawnDev.RTC.Desktop.DesktopRTCPeerConnection)pc1).GetIceDiagnostics();
+                if (!d.Contains("203.0.113.1")) throw new Exception($"the connection did not use the relay candidates: {d}");
+            }
+            finally { pc1.Close(); pc2.Close(); turn.Stop(); }
+        }
+
+        /// <summary>Unauthenticated Allocate (401 challenge), then an authenticated one; returns the relayed address and the auth state.</summary>
+        private static async Task<(IPEndPoint Relay, byte[] Nonce, byte[] RealmBytes)> AllocateRelayAsync(UdpClient udp, IPEndPoint turn, string user, string realm, string pass)
+        {
+            var transport = (Func<byte[], STUNAttribute>)(_ => new STUNAttribute(STUNAttributeTypesEnum.RequestedTransport, new byte[] { 17, 0, 0, 0 }));
+            var challenge = await TurnRequestAsync(udp, turn, STUNMessageTypesEnum.Allocate, null, transport) ?? throw new Exception("no Allocate challenge");
+            var nonce = challenge.Attributes.First(x => x.AttributeType == STUNAttributeTypesEnum.Nonce).Value;
+            var realmBytes = challenge.Attributes.First(x => x.AttributeType == STUNAttributeTypesEnum.Realm).Value;
+            var ok = await TurnRequestAsync(udp, turn, STUNMessageTypesEnum.Allocate, (user, realm, pass, nonce, realmBytes), transport);
+            Expect(ok, STUNMessageTypesEnum.AllocateSuccessResponse, null, "the authenticated Allocate");
+            var relayed = ok!.Attributes.OfType<STUNXORAddressAttribute>().First(x => x.AttributeType == STUNAttributeTypesEnum.XORRelayedAddress);
+            return (new IPEndPoint(relayed.Address, relayed.Port), nonce, realmBytes);
+        }
+
+        private static async Task SendIndicationAsync(UdpClient udp, IPEndPoint turn, IPEndPoint peer, byte[] payload)
+        {
+            var tx = RandomNumberGenerator.GetBytes(12);
+            var msg = new STUNMessage(STUNMessageTypesEnum.SendIndication);
+            msg.Header.TransactionId = tx;
+            msg.Attributes.Add(new STUNXORAddressAttribute(STUNAttributeTypesEnum.XORPeerAddress, peer.Port, peer.Address, tx));
+            msg.Attributes.Add(new STUNAttribute(STUNAttributeTypesEnum.Data, payload));
+            var bytes = msg.ToByteBuffer(null, false);
+            await udp.SendAsync(bytes, bytes.Length, turn);
+        }
+
+        /// <summary>The next relayed delivery on <paramref name="udp"/>: a Data indication (Channel null, From set) or ChannelData (Channel set); null on timeout.</summary>
+        private static async Task<(ushort? Channel, IPEndPoint? From, byte[] Payload)?> ReceiveRelayedAsync(UdpClient udp)
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            try
+            {
+                while (true)
+                {
+                    var r = await udp.ReceiveAsync(cts.Token);
+                    var buf = r.Buffer;
+                    if (buf.Length >= 4 && (buf[0] & 0xC0) == 0x40)
+                    {
+                        var len = (buf[2] << 8) | buf[3];
+                        return ((ushort)((buf[0] << 8) | buf[1]), null, buf.AsSpan(4, len).ToArray());
+                    }
+                    var msg = STUNMessage.ParseSTUNMessage(buf, buf.Length);
+                    if (msg?.Header.MessageType != STUNMessageTypesEnum.DataIndication) continue;
+                    var from = msg.Attributes.OfType<STUNXORAddressAttribute>().First(x => x.AttributeType == STUNAttributeTypesEnum.XORPeerAddress);
+                    var data = msg.Attributes.First(x => x.AttributeType == STUNAttributeTypesEnum.Data).Value;
+                    return (null, new IPEndPoint(from.Address, from.Port), data);
+                }
+            }
+            catch (OperationCanceledException) { return null; }
+        }
+
+        private static string Describe((ushort? Channel, IPEndPoint? From, byte[] Payload)? r) =>
+            r is not { } v ? "nothing within 3 s" : $"{(v.Channel is { } c ? $"ChannelData 0x{c:X4}" : $"Data indication from {v.From}")} '{Encoding.UTF8.GetString(v.Payload)}'";
+
         // --- TURN credentials on a socket that is still connecting, or reconnecting (Geordi, 2026-12-01) ---------------
 
         [TestMethod(Timeout = 30000)]

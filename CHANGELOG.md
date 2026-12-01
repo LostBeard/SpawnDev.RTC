@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.5.8 (2026-12-01)
+
+SpawnDev.RTC.Server 2.5.8 and SpawnDev.SIPSorcery 10.0.17 ship alongside. Found live on the hub by Geordi.
+
+- **TURN: relay-to-relay on one server works behind a NAT.** Two peers that both need TURN each allocate on the same server.
+  Their data to each other is addressed to the server's relayed address, the hub's public IP. The server sent it there, and
+  the hub's router does not hairpin UDP, so it was lost. ICE then failed with "sent 32, no check from the remote yet" on both
+  sides. The server now delivers data between its own allocations internally, keeping permissions and channel bindings.
+  - Tests: `TurnRelay_E2E_TwoAllocationsOnSameServer_ReachEachOther` covers Send indication to Data indication, Send indication
+    to ChannelData, and ChannelData to ChannelData. `TurnRelay_E2E_RelayOnlyPeers_SameServer_DataChannelOpens` covers two
+    desktop peers with iceTransportPolicy "relay". Both use relay address 203.0.113.1 (TEST-NET-3), which this machine cannot
+    reach, so only internal delivery can work. Red-checked: without internal delivery both fail, the desktop test with the hub's
+    exact diagnostic; without it on the ChannelData path, the raw test fails at its ChannelData step.
+
 ## 2.5.7 (2026-12-01)
 
 SpawnDev.RTC.Server 2.5.7 ships alongside (no server change); SpawnDev.SIPSorcery 10.0.16 (unchanged). Fixes in
