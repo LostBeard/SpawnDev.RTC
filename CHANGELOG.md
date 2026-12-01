@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.5.12 (2026-12-01)
+
+SpawnDev.RTC.Server 2.5.12 ships alongside (no server change); SpawnDev.SIPSorcery 10.0.20.
+
+- Fix: an intermittent desktop ICE failure (a 20 s "data channels did not open" between two desktop peers, roughly 1 in 5
+  full SpawnDev.Swarm gates).
+  - The responder answered a check from a remote candidate it already knew, but whose checklist entry was not made yet, with a
+    binding error. The requester then failed its only pair and stopped checking.
+  - Now that check gets the entry made and a success response.
+  - Found with 2.5.11's ICE diagnostics. Test `IceResponder_RequestFromKnownCandidateBeforeItsEntry_GetsSuccess` is
+    red-checked.
+
 ## 2.5.11 (2026-12-01)
 
 SpawnDev.RTC.Server 2.5.11 ships alongside (no server change); SpawnDev.SIPSorcery 10.0.19.
