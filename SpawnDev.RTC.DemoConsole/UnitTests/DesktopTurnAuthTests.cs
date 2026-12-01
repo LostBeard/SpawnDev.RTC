@@ -753,6 +753,131 @@ namespace SpawnDev.RTC.DemoConsole.UnitTests
             }
         }
 
+        // --- Requests on an existing allocation are authenticated (Geordi's review, 2026-12-01) ---------------
+
+        [TestMethod(Timeout = 60000)]
+        public async Task TrackerGated_E2E_RefreshPermissionChannelBindAreAuthenticatedAndLifetimeCapped()
+        {
+            // Before SIPSorcery 10.0.16 only Allocate checked credentials: Refresh, CreatePermission and ChannelBind were
+            // answered with success whatever they carried, and Refresh took any LIFETIME. A peer that allocated once could
+            // keep the relay forever after its credentials expired or it left the tracker.
+            var httpPort = GetFreeTcpPort();
+            var turnPort = GetFreeUdpPort();
+            const string sharedSecret = "refresh-auth-e2e-secret-32-bytes-padded!";
+            const string realm = "spawndev-rtc-test";
+            const string peerId = "bob-peer-id-for-the-refresh-auth-test";
+
+            TrackerSignalingServer tracker = null!;
+            using var app = BuildSignalingApp(httpPort, allowedOrigins: null, t => tracker = t);
+            await app.StartAsync();
+            var turnCfg = new TurnServerConfig
+            {
+                ListenAddress = IPAddress.Loopback, Port = turnPort, EnableUdp = true, EnableTcp = false, RelayAddress = IPAddress.Loopback,
+                Realm = realm, ResolveHmacKey = EphemeralTurnCredentials.TrackerGatedResolver(sharedSecret, realm, tracker),
+            };
+            using var turn = new TurnServer(turnCfg);
+            turn.Start();
+            var turnEp = new IPEndPoint(IPAddress.Loopback, turnPort);
+            var peerEp = new IPEndPoint(IPAddress.Loopback, 40001);
+            try
+            {
+                using var ws = new System.Net.WebSockets.ClientWebSocket();
+                await ws.ConnectAsync(new Uri($"ws://127.0.0.1:{httpPort}/announce"), default);
+                var announce = Encoding.UTF8.GetBytes("{\"action\":\"announce\",\"info_hash\":\"yyyyyyyyyyyyyyyyyyyy\",\"peer_id\":\"" + peerId + "\",\"numwant\":0}");
+                await ws.SendAsync(announce, System.Net.WebSockets.WebSocketMessageType.Text, true, default);
+                for (int i = 0; i < 100 && !tracker.IsPeerConnected(peerId); i++) await Task.Delay(20);
+                if (!tracker.IsPeerConnected(peerId)) throw new Exception("the tracker never registered the announce");
+
+                var (user, pass) = EphemeralTurnCredentials.Generate(sharedSecret, peerId, TimeSpan.FromMinutes(5));
+                using var udp = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+                var auth = await AllocateAndCaptureAuthState(udp, turnEp, user, realm, pass)
+                    ?? throw new Exception("the authenticated Allocate failed");
+
+                // 1. Refresh without MESSAGE-INTEGRITY: 401 with a fresh REALM + NONCE challenge.
+                var unsigned = await TurnRequestAsync(udp, turnEp, STUNMessageTypesEnum.Refresh, null, LifetimeAttr(600));
+                Expect(unsigned, STUNMessageTypesEnum.RefreshErrorResponse, 401, "an unsigned Refresh");
+                if (!unsigned!.Attributes.Any(a => a.AttributeType == STUNAttributeTypesEnum.Nonce)) throw new Exception("the 401 to an unsigned Refresh carried no NONCE");
+
+                // 2. A signed Refresh asking for 0xFFFFFFFF s is capped at MaxLifetimeSeconds (3600).
+                var capped = await TurnRequestAsync(udp, turnEp, STUNMessageTypesEnum.Refresh, (user, realm, pass, auth.Nonce, auth.RealmBytes), LifetimeAttr(uint.MaxValue));
+                Expect(capped, STUNMessageTypesEnum.RefreshSuccessResponse, null, "a signed Refresh");
+                var lt = capped!.Attributes.First(a => a.AttributeType == STUNAttributeTypesEnum.Lifetime).Value;
+                var granted = (uint)((lt[0] << 24) | (lt[1] << 16) | (lt[2] << 8) | lt[3]);
+                if (granted != 3600) throw new Exception($"Refresh asking for 0xFFFFFFFF s was granted {granted} s, not the 3600 s maximum");
+
+                // 3. Valid credentials, but not the ones the allocation was made with: 441 Wrong Credentials.
+                var (otherUser, otherPass) = EphemeralTurnCredentials.Generate(sharedSecret, peerId, TimeSpan.FromMinutes(7));
+                var other = await TurnRequestAsync(udp, turnEp, STUNMessageTypesEnum.Refresh, (otherUser, realm, otherPass, auth.Nonce, auth.RealmBytes), LifetimeAttr(600));
+                Expect(other, STUNMessageTypesEnum.RefreshErrorResponse, 441, "a Refresh with another username");
+
+                // 4. While announced, signed CreatePermission and ChannelBind succeed.
+                Expect(await TurnRequestAsync(udp, turnEp, STUNMessageTypesEnum.CreatePermission, (user, realm, pass, auth.Nonce, auth.RealmBytes), PeerAttr(peerEp)),
+                    STUNMessageTypesEnum.CreatePermissionSuccessResponse, null, "a signed CreatePermission while announced");
+                Expect(await TurnRequestAsync(udp, turnEp, STUNMessageTypesEnum.ChannelBind, (user, realm, pass, auth.Nonce, auth.RealmBytes), ChannelAttr(0x4000), PeerAttr(peerEp)),
+                    STUNMessageTypesEnum.ChannelBindSuccessResponse, null, "a signed ChannelBind while announced");
+
+                // 5. The peer leaves the tracker: the same, still unexpired credentials no longer keep the relay alive.
+                await ws.CloseAsync(System.Net.WebSockets.WebSocketCloseStatus.NormalClosure, "", default);
+                for (int i = 0; i < 100 && tracker.IsPeerConnected(peerId); i++) await Task.Delay(20);
+                if (tracker.IsPeerConnected(peerId)) throw new Exception("the tracker kept the peer after its socket closed");
+                Expect(await TurnRequestAsync(udp, turnEp, STUNMessageTypesEnum.Refresh, (user, realm, pass, auth.Nonce, auth.RealmBytes), LifetimeAttr(600)),
+                    STUNMessageTypesEnum.RefreshErrorResponse, 401, "a Refresh after leaving the tracker");
+                Expect(await TurnRequestAsync(udp, turnEp, STUNMessageTypesEnum.CreatePermission, (user, realm, pass, auth.Nonce, auth.RealmBytes), PeerAttr(peerEp)),
+                    STUNMessageTypesEnum.CreatePermissionErrorResponse, 401, "a CreatePermission after leaving the tracker");
+                Expect(await TurnRequestAsync(udp, turnEp, STUNMessageTypesEnum.ChannelBind, (user, realm, pass, auth.Nonce, auth.RealmBytes), ChannelAttr(0x4001), PeerAttr(peerEp)),
+                    STUNMessageTypesEnum.ChannelBindErrorResponse, 401, "a ChannelBind after leaving the tracker");
+            }
+            finally
+            {
+                turn.Stop();
+                await app.StopAsync();
+            }
+        }
+
+        private static Func<byte[], STUNAttribute> LifetimeAttr(uint seconds) => _ => new STUNAttribute(STUNAttributeTypesEnum.Lifetime, seconds);
+        private static Func<byte[], STUNAttribute> ChannelAttr(ushort channel) => _ => new STUNAttribute(STUNAttributeTypesEnum.ChannelNumber, new byte[] { (byte)(channel >> 8), (byte)channel, 0, 0 });
+        private static Func<byte[], STUNAttribute> PeerAttr(IPEndPoint ep) => tx => new STUNXORAddressAttribute(STUNAttributeTypesEnum.XORPeerAddress, ep.Port, ep.Address, tx);
+
+        /// <summary>Sends one TURN request on <paramref name="udp"/>, signed when <paramref name="auth"/> is given, and returns the parsed reply (null on timeout).</summary>
+        private static async Task<STUNMessage?> TurnRequestAsync(UdpClient udp, IPEndPoint turn, STUNMessageTypesEnum type,
+            (string User, string Realm, string Pass, byte[] Nonce, byte[] RealmBytes)? auth, params Func<byte[], STUNAttribute>[] attrs)
+        {
+            var tx = new byte[12];
+            RandomNumberGenerator.Fill(tx);
+            var req = new STUNMessage(type);
+            req.Header.TransactionId = tx;
+            foreach (var a in attrs) req.Attributes.Add(a(tx));
+            byte[] bytes;
+            if (auth is { } c)
+            {
+                req.Attributes.Add(new STUNAttribute(STUNAttributeTypesEnum.Username, Encoding.UTF8.GetBytes(c.User)));
+                req.Attributes.Add(new STUNAttribute(STUNAttributeTypesEnum.Realm, c.RealmBytes));
+                req.Attributes.Add(new STUNAttribute(STUNAttributeTypesEnum.Nonce, c.Nonce));
+                bytes = req.ToByteBuffer(MD5.HashData(Encoding.UTF8.GetBytes($"{c.User}:{c.Realm}:{c.Pass}")), false);
+            }
+            else bytes = req.ToByteBuffer(null, false);
+            await udp.SendAsync(bytes, bytes.Length, turn);
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            try
+            {
+                while (true)
+                {
+                    var r = await udp.ReceiveAsync(cts.Token);
+                    var msg = STUNMessage.ParseSTUNMessage(r.Buffer, r.Buffer.Length);
+                    if (msg != null && msg.Header.TransactionId.AsSpan().SequenceEqual(tx)) return msg;
+                }
+            }
+            catch (OperationCanceledException) { return null; }
+        }
+
+        private static void Expect(STUNMessage? msg, STUNMessageTypesEnum type, int? errorCode, string what)
+        {
+            if (msg == null) throw new Exception($"{what}: no reply");
+            var code = msg.Attributes.OfType<STUNErrorCodeAttribute>().FirstOrDefault()?.ErrorCode;
+            if (msg.Header.MessageType != type || (errorCode != null && code != errorCode))
+                throw new Exception($"{what}: expected {type}{(errorCode != null ? " " + errorCode : "")}, got {msg.Header.MessageType}{(code != null ? " " + code : "")}");
+        }
+
         // --- TURN end-to-end relay forwarding ----------------------------------
 
         [TestMethod(Timeout = 15000)]

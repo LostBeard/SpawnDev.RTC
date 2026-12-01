@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.5.6 (2026-12-01)
+
+SpawnDev.RTC.Server 2.5.6 and SpawnDev.SIPSorcery 10.0.16 ship alongside. Security fix found by Geordi.
+
+- **TURN: requests on an existing allocation are authenticated.** Before, only Allocate checked credentials. Refresh,
+  CreatePermission and ChannelBind succeeded unsigned, and Refresh took any LIFETIME. So "the tracker gate closes when a peer
+  leaves" held for new allocations only, and a peer that allocated once could keep its relay forever. Now these requests get
+  401 when integrity is missing, the key does not resolve (expired, or `TrackerGatedResolver` refusing a peer that left) or
+  the integrity fails, and 441 when the username is not the allocation's. `TurnServerConfig.MaxLifetimeSeconds` (default 3600)
+  caps a Refresh. SIPSorcery's own TURN client and browsers already sign these requests.
+  - Test `TrackerGated_E2E_RefreshPermissionChannelBindAreAuthenticatedAndLifetimeCapped`. Red-checked three ways: the 10.0.15
+    TurnServer, the cap removed, the username check removed.
+
 ## 2.5.5 (2026-12-01)
 
 SpawnDev.RTC.Server 2.5.5 ships alongside; SpawnDev.SIPSorcery 10.0.15 (unchanged). Additive.
