@@ -141,6 +141,18 @@ public sealed class TrackerSignalingClient : ISignalingClient
 
     private TaskCompletionSource<TrackerTurnCredentials>? _turnRequest;
     private readonly object _turnLock = new();
+
+    // Completed once the socket is open AND the announces owed to the tracker (queued before the connect, or every room after
+    // a reconnect) have been sent, so a request sent after it reaches the tracker after this peer's announce. Replaced with a
+    // fresh one when the socket drops.
+    private TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    // Cancelled on dispose: ends waits for the socket to become ready.
+    private readonly CancellationTokenSource _lifetimeCts = new();
+    // ClientWebSocket allows one SendAsync at a time; announces (the periodic timer sends several at once) and TURN requests share the socket.
+    private readonly SemaphoreSlim _sendLock = new(1, 1);
+
+    /// <summary>Test hook: a fixed reconnect delay instead of the JS-matching backoff (20 s and up, plus up to 5 min of jitter).</summary>
+    internal TimeSpan? ReconnectDelayOverride { get; set; }
     private Timer? _turnRefreshTimer;
     private bool _keepTurnFresh;
 
@@ -204,11 +216,17 @@ public sealed class TrackerSignalingClient : ISignalingClient
         _roomKeys.TryAdd(infoHashBinary, roomKey);
         _lastAnnounceOptions[infoHashBinary] = options;   // remembered for the periodic re-announce timer
 
-        if (!_connected)
+        // Checked under the queue lock: the connect sets _connected before it drains the queue under this lock, so an
+        // announce is either queued before the drain or sent directly, never queued after it and lost.
+        bool queued = false;
+        lock (_pendingAnnounces)
+        {
+            if (!_connected) { _pendingAnnounces.Add((roomKey, options)); queued = true; }
+        }
+        if (queued)
         {
             if (VerboseLogging)
                 Console.WriteLine($"[TrackerSignaling] Announce queued, socket not ready ({AnnounceUrl})");
-            lock (_pendingAnnounces) _pendingAnnounces.Add((roomKey, options));
             return;
         }
 
@@ -322,6 +340,7 @@ public sealed class TrackerSignalingClient : ISignalingClient
             Retries = 0;
 
             OnConnected?.Invoke();
+            _ = ReadLoopAsync(_readCts.Token);
 
             (RoomKey room, AnnounceOptions opts)[] pending;
             lock (_pendingAnnounces)
@@ -331,11 +350,14 @@ public sealed class TrackerSignalingClient : ISignalingClient
             }
             if (pending.Length > 0 && VerboseLogging)
                 Console.WriteLine($"[TrackerSignaling] Flushing {pending.Length} queued announces to {AnnounceUrl}");
-            foreach (var (room, opts) in pending)
-                _ = AnnounceAsync(room, opts);
-
-            _ = ReadLoopAsync(_readCts.Token);
-            _ = wasReconnecting; // reserved for future reconnect telemetry
+            var owed = pending.Select(p => AnnounceAsync(p.room, p.opts)).ToList();
+            // After a reconnect the tracker no longer knows this peer: re-announce every room now, as the JS bittorrent-tracker
+            // client does on reconnect, instead of waiting for the next interval (until then the tracker cannot pair this peer,
+            // and a tracker-gated TURN server refuses its credentials).
+            if (wasReconnecting) owed.Add(ReAnnounceAllAsync());
+            try { await Task.WhenAll(owed).ConfigureAwait(false); }
+            catch (Exception ex) { OnWarning?.Invoke("Announce after connect failed: " + ex.Message); }
+            _ready.TrySetResult();
         }
         catch (Exception ex)
         {
@@ -428,7 +450,11 @@ public sealed class TrackerSignalingClient : ISignalingClient
     public async Task<TrackerTurnCredentials> RequestTurnCredentialsAsync(bool keepFresh = false, TimeSpan? timeout = null, CancellationToken ct = default)
     {
         if (Destroyed) throw new ObjectDisposedException(nameof(TrackerSignalingClient));
-        if (!IsConnected) throw new InvalidOperationException("The tracker socket is not connected.");
+        var wait = timeout ?? TimeSpan.FromSeconds(10);
+        var deadline = DateTime.UtcNow + wait;
+        // Like AnnounceAsync, a request made while the socket is still connecting (or reconnecting) waits for it, and is sent
+        // only after the announces owed to the tracker, so the tracker sees this peer announced first.
+        await WaitReadyAsync(wait, ct).ConfigureAwait(false);
         TaskCompletionSource<TrackerTurnCredentials> tcs;
         lock (_turnLock)
         {
@@ -436,8 +462,8 @@ public sealed class TrackerSignalingClient : ISignalingClient
             tcs = _turnRequest ??= new TaskCompletionSource<TrackerTurnCredentials>(TaskCreationOptions.RunContinuationsAsynchronously);
         }
         await SendAsync(new TurnCredentialsRequest(), ct).ConfigureAwait(false);
-        var wait = timeout ?? TimeSpan.FromSeconds(10);
-        var done = await Task.WhenAny(tcs.Task, Task.Delay(wait, ct)).ConfigureAwait(false);
+        var left = deadline - DateTime.UtcNow;
+        var done = await Task.WhenAny(tcs.Task, Task.Delay(left > TimeSpan.Zero ? left : TimeSpan.Zero, ct)).ConfigureAwait(false);
         if (done != tcs.Task)
         {
             lock (_turnLock) if (ReferenceEquals(_turnRequest, tcs)) _turnRequest = null;
@@ -445,6 +471,32 @@ public sealed class TrackerSignalingClient : ISignalingClient
             throw new TimeoutException($"The tracker did not answer the TURN credentials request within {wait.TotalSeconds:0} s.");
         }
         return await tcs.Task.ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Waits until the socket is open and the owed announces are sent (see <see cref="_ready"/>). Throws
+    /// <see cref="TimeoutException"/> after <paramref name="timeout"/> (infinite allowed), <see cref="ObjectDisposedException"/>
+    /// if the client is disposed meanwhile.
+    /// </summary>
+    private async Task WaitReadyAsync(TimeSpan timeout, CancellationToken ct)
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _lifetimeCts.Token);
+        var deadline = timeout == Timeout.InfiniteTimeSpan ? DateTime.MaxValue : DateTime.UtcNow + timeout;
+        while (true)
+        {
+            if (Destroyed) throw new ObjectDisposedException(nameof(TrackerSignalingClient));
+            var ready = _ready.Task;
+            if (ready.IsCompleted && _connected) return;
+            var left = deadline == DateTime.MaxValue ? Timeout.InfiniteTimeSpan : deadline - DateTime.UtcNow;
+            if (left != Timeout.InfiniteTimeSpan && left <= TimeSpan.Zero)
+                throw new TimeoutException($"The tracker socket was not connected within {timeout.TotalSeconds:0} s.");
+            try { await ready.WaitAsync(left, linked.Token).ConfigureAwait(false); }
+            catch (TimeoutException) { throw new TimeoutException($"The tracker socket was not connected within {timeout.TotalSeconds:0} s."); }
+            catch (OperationCanceledException) when (_lifetimeCts.IsCancellationRequested) { throw new ObjectDisposedException(nameof(TrackerSignalingClient)); }
+            // Completed: loop to re-check that the socket did not drop again in between.
+            if (!ready.IsCompleted) continue;
+            if (!_connected) await Task.Delay(10, linked.Token).ConfigureAwait(false);
+        }
     }
 
     private sealed class TurnCredentialsRequest
@@ -493,7 +545,13 @@ public sealed class TrackerSignalingClient : ISignalingClient
     private async Task RefreshTurnCredentialsAsync()
     {
         if (Destroyed) return;
-        try { await RequestTurnCredentialsAsync().ConfigureAwait(false); }
+        try
+        {
+            // During a reconnect, wait for it (however long the backoff) rather than report a failure.
+            await WaitReadyAsync(Timeout.InfiniteTimeSpan, CancellationToken.None).ConfigureAwait(false);
+            await RequestTurnCredentialsAsync().ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException) { }
         catch (Exception ex)
         {
             OnWarning?.Invoke("TURN credentials refresh failed: " + ex.Message);
@@ -622,6 +680,7 @@ public sealed class TrackerSignalingClient : ISignalingClient
         if (_connected)
         {
             _connected = false;
+            if (_ready.Task.IsCompleted) _ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             OnDisconnected?.Invoke();
         }
         StartReconnectTimer();
@@ -633,7 +692,8 @@ public sealed class TrackerSignalingClient : ISignalingClient
     private void StartReconnectTimer()
     {
         Retries++;
-        int ms = RandomNumberGenerator.GetInt32(ReconnectVariance) +
+        int ms = ReconnectDelayOverride is { } fixedDelay ? (int)fixedDelay.TotalMilliseconds :
+                 RandomNumberGenerator.GetInt32(ReconnectVariance) +
                  Math.Min((int)Math.Pow(2, Retries) * ReconnectMinimum, ReconnectMaximum);
 
         Reconnecting = true;
@@ -660,7 +720,14 @@ public sealed class TrackerSignalingClient : ISignalingClient
             Console.WriteLine($"[TrackerSignaling] SEND to {AnnounceUrl}: {preview}");
         }
 
-        await _ws.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, ct).ConfigureAwait(false);
+        await _sendLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var ws = _ws;
+            if (Destroyed || ws?.State != WebSocketState.Open) return;
+            await ws.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, ct).ConfigureAwait(false);
+        }
+        finally { _sendLock.Release(); }
     }
 
     // ========================
@@ -681,9 +748,12 @@ public sealed class TrackerSignalingClient : ISignalingClient
     /// WebRTC offers per room (via the room handler's CreateOffersAsync); the Layer 1-3 dedup collapses offers
     /// to already-connected remotes while pairing newly-arrived peers. Mirrors the JS WebTorrent /
     /// bittorrent-tracker re-announce loop. Event=null marks it periodic (not started/completed/stopped).</summary>
-    private void ReAnnounceAll()
+    private void ReAnnounceAll() => _ = ReAnnounceAllAsync();
+
+    private Task ReAnnounceAllAsync()
     {
-        if (Destroyed || Reconnecting || !_connected) return;
+        if (Destroyed || Reconnecting || !_connected) return Task.CompletedTask;
+        var sends = new List<Task>();
         foreach (var kv in _roomKeys)
         {
             if (!_lastAnnounceOptions.TryGetValue(kv.Key, out var last)) continue;
@@ -695,8 +765,9 @@ public sealed class TrackerSignalingClient : ISignalingClient
                 Downloaded = last.Downloaded,
                 Left = last.Left,
             };
-            _ = AnnounceAsync(kv.Value, periodic);
+            sends.Add(AnnounceAsync(kv.Value, periodic));
         }
+        return Task.WhenAll(sends);
     }
 
     // ========================
@@ -730,6 +801,7 @@ public sealed class TrackerSignalingClient : ISignalingClient
         _reconnectTimer?.Dispose();
         _announceTimer?.Dispose();
         _turnRefreshTimer?.Dispose();
+        _lifetimeCts.Cancel();
         lock (_turnLock) { _turnRequest?.TrySetException(new ObjectDisposedException(nameof(TrackerSignalingClient))); _turnRequest = null; }
         _readCts?.Cancel();
 

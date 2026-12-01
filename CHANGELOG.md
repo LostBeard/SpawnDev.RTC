@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.5.7 (2026-12-01)
+
+SpawnDev.RTC.Server 2.5.7 ships alongside (no server change); SpawnDev.SIPSorcery 10.0.16 (unchanged). Fixes in
+`TrackerSignalingClient`, reported by Geordi from SpawnDev.WebTorrent's tests.
+
+- `RequestTurnCredentialsAsync` on a socket that is still connecting threw "The tracker socket is not connected.", while
+  `AnnounceAsync` in the same state queues the announce. So the documented flow (create, announce, request) failed on every new
+  client. It now waits for the socket within its timeout. It is sent only after the announces owed to the tracker, so the
+  tracker never answers "announce first". The keepFresh refresh waits out a reconnect instead of reporting a failure.
+- **Re-announce on reconnect.** After a reconnect the client sent nothing until the next announce interval, so the tracker could
+  not pair the peer and a tracker-gated TURN server refused its credentials. It now re-announces every room as soon as it
+  reconnects, as the JS bittorrent-tracker client does.
+- Sends are serialized. `ClientWebSocket` allows one `SendAsync` at a time, and the periodic re-announce sends several in
+  parallel. Not covered by a test: the collision is a timing race that cannot be triggered on demand.
+- An announce made just as the connect completed could be queued after the queue was drained, and then it was never sent.
+  It now checks the connected state under the queue lock. Not covered by a test, for the same reason.
+- Tests: `TrackerIssuedTurnCredentials_FreshClient_AnnounceThenRequestWithoutWaiting` and
+  `TrackerIssuedTurnCredentials_Reconnect_ReannouncesAndRequestWaits` (a real tracker restarted under the client). Red-checked:
+  the old throw fails both tests; without the re-announce, the reconnect test fails with the tracker's own refusal.
+
 ## 2.5.6 (2026-12-01)
 
 SpawnDev.RTC.Server 2.5.6 and SpawnDev.SIPSorcery 10.0.16 ship alongside. Security fix found by Geordi.

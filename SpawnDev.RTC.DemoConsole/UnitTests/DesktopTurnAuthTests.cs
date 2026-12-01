@@ -753,6 +753,79 @@ namespace SpawnDev.RTC.DemoConsole.UnitTests
             }
         }
 
+        // --- TURN credentials on a socket that is still connecting, or reconnecting (Geordi, 2026-12-01) ---------------
+
+        [TestMethod(Timeout = 30000)]
+        public async Task TrackerIssuedTurnCredentials_FreshClient_AnnounceThenRequestWithoutWaiting()
+        {
+            // The documented flow on a brand-new client: announce, then ask, without waiting for the socket. RTC 2.5.6 threw
+            // "The tracker socket is not connected." here, while the announce was quietly queued.
+            var httpPort = GetFreeTcpPort();
+            var issuer = EphemeralTurnCredentials.Issuer("fresh-client-secret-32-bytes-padding-ok!", new[] { "turn:127.0.0.1:3478?transport=udp" }, TimeSpan.FromMinutes(5));
+            TrackerSignalingServer tracker = null!;
+            using var app = BuildSignalingApp(httpPort, allowedOrigins: null, t => tracker = t, issuer);
+            await app.StartAsync();
+            var peerId = RandomNumberGenerator.GetBytes(20);
+            var client = new SpawnDev.RTC.Signaling.TrackerSignalingClient($"ws://127.0.0.1:{httpPort}/announce", peerId);
+            try
+            {
+                var room = SpawnDev.RTC.Signaling.RoomKey.FromBytes(RandomNumberGenerator.GetBytes(20));
+                await client.AnnounceAsync(room, new SpawnDev.RTC.Signaling.AnnounceOptions { Event = "started", NumWant = 0 });
+                var creds = await client.RequestTurnCredentialsAsync();
+                if (!creds.Username.EndsWith(":" + Convert.ToHexString(peerId).ToLowerInvariant()))
+                    throw new Exception($"unexpected username {creds.Username}");
+            }
+            finally
+            {
+                await client.DisposeAsync();
+                await app.StopAsync();
+            }
+        }
+
+        [TestMethod(Timeout = 60000)]
+        public async Task TrackerIssuedTurnCredentials_Reconnect_ReannouncesAndRequestWaits()
+        {
+            // The tracker restarts under a connected client. A request made while the socket is down waits for the reconnect,
+            // and the client re-announces its rooms on reconnect (as the JS client does), so the new tracker knows the peer and
+            // issues credentials. Before: the request threw, and nothing re-announced until the next interval.
+            var httpPort = GetFreeTcpPort();
+            const string secret = "reconnect-secret-32-bytes-padding-okay!!";
+            var issuer = EphemeralTurnCredentials.Issuer(secret, new[] { "turn:127.0.0.1:3478?transport=udp" }, TimeSpan.FromMinutes(5));
+            TrackerSignalingServer tracker1 = null!, tracker2 = null!;
+            var app1 = BuildSignalingApp(httpPort, allowedOrigins: null, t => tracker1 = t, issuer);
+            await app1.StartAsync();
+            var peerId = RandomNumberGenerator.GetBytes(20);
+            var peerWire = Encoding.Latin1.GetString(peerId);
+            var client = new SpawnDev.RTC.Signaling.TrackerSignalingClient($"ws://127.0.0.1:{httpPort}/announce", peerId) { ReconnectDelayOverride = TimeSpan.FromSeconds(1) };
+            Microsoft.AspNetCore.Builder.WebApplication? app2 = null;
+            try
+            {
+                var room = SpawnDev.RTC.Signaling.RoomKey.FromBytes(RandomNumberGenerator.GetBytes(20));
+                await client.AnnounceAsync(room, new SpawnDev.RTC.Signaling.AnnounceOptions { Event = "started", NumWant = 0 });
+                await client.RequestTurnCredentialsAsync();
+                if (!tracker1.IsPeerConnected(peerWire)) throw new Exception("the first tracker does not know the peer");
+
+                // Drop the tracker; the client sees its socket close.
+                using (var stopCts = new CancellationTokenSource(TimeSpan.FromSeconds(3))) { try { await app1.StopAsync(stopCts.Token); } catch (OperationCanceledException) { } }
+                await app1.DisposeAsync();
+                for (int i = 0; i < 200 && client.IsConnected; i++) await Task.Delay(25);
+                if (client.IsConnected) throw new Exception("the client never noticed the tracker going away");
+
+                // Ask while disconnected, then bring a NEW tracker up on the same port.
+                var pending = client.RequestTurnCredentialsAsync(timeout: TimeSpan.FromSeconds(30));
+                app2 = BuildSignalingApp(httpPort, allowedOrigins: null, t => tracker2 = t, issuer);
+                await app2.StartAsync();
+                var creds = await pending;
+                if (!creds.Username.EndsWith(":" + Convert.ToHexString(peerId).ToLowerInvariant())) throw new Exception($"unexpected username {creds.Username}");
+                if (!tracker2.IsPeerConnected(peerWire)) throw new Exception("the new tracker does not know the peer after the reconnect");
+            }
+            finally
+            {
+                await client.DisposeAsync();
+                if (app2 != null) { await app2.StopAsync(); await app2.DisposeAsync(); }
+            }
+        }
+
         // --- Requests on an existing allocation are authenticated (Geordi's review, 2026-12-01) ---------------
 
         [TestMethod(Timeout = 60000)]
