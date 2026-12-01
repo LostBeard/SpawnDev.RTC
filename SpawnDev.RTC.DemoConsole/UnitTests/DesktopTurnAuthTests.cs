@@ -940,6 +940,79 @@ namespace SpawnDev.RTC.DemoConsole.UnitTests
             finally { pc.Close(); turn.Stop(); }
         }
 
+        /// <summary>
+        /// The TURN server keeps serving after a client goes away. Client A allocates, permits a peer, and closes its socket; the
+        /// peer then sends to A's relay, so the server sends a Data indication to A's closed port. On Windows the ICMP "port
+        /// unreachable" surfaces as ConnectionReset on the server's next receive, which used to END the UDP receive loop: from then
+        /// on nobody could allocate (seen when Chrome closed its connections in Swarm's tracker-TURN tests). Client B must still
+        /// allocate afterwards.
+        /// </summary>
+        [TestMethod(Timeout = 60000)]
+        public async Task TurnServer_KeepsServing_AfterAClientGoesAway()
+        {
+            const string realm = "spawndev-rtc-test", user = "gone-user", pass = "gone-pass";
+            var turnPort = GetFreeUdpPort();
+            using var turn = new TurnServer(new TurnServerConfig
+            {
+                ListenAddress = IPAddress.Loopback, Port = turnPort, EnableUdp = true, EnableTcp = false,
+                RelayAddress = IPAddress.Loopback, Username = user, Password = pass, Realm = realm,
+            });
+            turn.Start();
+            var turnEp = new IPEndPoint(IPAddress.Loopback, turnPort);
+            try
+            {
+                using var peer = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+                var peerEp = (IPEndPoint)peer.Client.LocalEndPoint!;
+                var a = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+                var allocA = await AllocateRelayAsync(a, turnEp, user, realm, pass);
+                Expect(await TurnRequestAsync(a, turnEp, STUNMessageTypesEnum.CreatePermission, (user, realm, pass, allocA.Nonce, allocA.RealmBytes), PeerAttr(peerEp))
+                    is { } cp && cp.Header.MessageType == STUNMessageTypesEnum.CreatePermissionSuccessResponse, "A's CreatePermission failed");
+                a.Dispose(); // A goes away without deallocating
+                var relayA = new IPEndPoint(IPAddress.Loopback, allocA.Relay.Port);
+                for (int i = 0; i < 5; i++) { await peer.SendAsync(new byte[] { 1, 2, 3 }, 3, relayA); await Task.Delay(100); }
+                await Task.Delay(300);
+
+                using var b = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+                var allocB = await AllocateRelayAsync(b, turnEp, user, realm, pass);
+                Expect(allocB.Relay.Port > 0, "B could not allocate after A went away");
+            }
+            finally { turn.Stop(); }
+        }
+
+        /// <summary>
+        /// One malformed datagram (an XOR-PEER-ADDRESS claiming IPv6 with no address bytes) must not stop the TURN server:
+        /// it used to be processed inside the receive loop's only try, so an exception ended the loop for every client.
+        /// </summary>
+        [TestMethod(Timeout = 60000)]
+        public async Task TurnServer_KeepsServing_AfterAMalformedDatagram()
+        {
+            const string realm = "spawndev-rtc-test", user = "bad-user", pass = "bad-pass";
+            var turnPort = GetFreeUdpPort();
+            using var turn = new TurnServer(new TurnServerConfig
+            {
+                ListenAddress = IPAddress.Loopback, Port = turnPort, EnableUdp = true, EnableTcp = false,
+                RelayAddress = IPAddress.Loopback, Username = user, Password = pass, Realm = realm,
+            });
+            turn.Start();
+            var turnEp = new IPEndPoint(IPAddress.Loopback, turnPort);
+            try
+            {
+                using var attacker = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+                var bad = new byte[] {
+                    0x00, 0x03, 0x00, 0x08,             // Allocate, attributes 8 bytes
+                    0x21, 0x12, 0xA4, 0x42,             // magic cookie
+                    1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, // transaction id
+                    0x00, 0x12, 0x00, 0x04,             // XOR-PEER-ADDRESS, 4 bytes
+                    0x00, 0x02, 0x12, 0x34 };           // ...claiming IPv6 (family 2) with no address bytes
+                for (int i = 0; i < 3; i++) await attacker.SendAsync(bad, bad.Length, turnEp);
+                await Task.Delay(300);
+                using var good = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+                var alloc = await AllocateRelayAsync(good, turnEp, user, realm, pass);
+                Expect(alloc.Relay.Port > 0, "a client could not allocate after a malformed datagram");
+            }
+            finally { turn.Stop(); }
+        }
+
         private static void Expect(bool condition, string message) { if (!condition) throw new Exception(message); }
 
         /// <summary>Unauthenticated Allocate (401 challenge), then an authenticated one; returns the relayed address and the auth state.</summary>

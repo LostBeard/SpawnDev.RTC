@@ -7,6 +7,13 @@ namespace SpawnDev.RTC
     /// </summary>
     public class RTCPeerConnectionConfig
     {
+        /// <summary>
+        /// A shallow copy: every setting, with the same ICE server entries (replace <see cref="IceServers"/> on the copy to change
+        /// them). For a per-connection variant of an app's config, e.g. with short-lived TURN credentials added, without touching the
+        /// app's object. No reflection, so it works in trimmed browser builds.
+        /// </summary>
+        public RTCPeerConnectionConfig Clone() => (RTCPeerConnectionConfig)MemberwiseClone();
+
         [JsonPropertyName("iceServers")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public RTCIceServerConfig[]? IceServers { get; set; }

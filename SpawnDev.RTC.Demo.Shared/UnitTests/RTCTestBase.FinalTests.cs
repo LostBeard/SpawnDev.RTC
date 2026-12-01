@@ -270,6 +270,24 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
         }
 
         /// <summary>
+        /// RTCPeerConnectionConfig.Clone copies every setting and is independent of the original once its IceServers are replaced
+        /// (Swarm's tracker TURN adds credentials per connection this way). Runs in the trimmed browser build too, where the
+        /// reflection Swarm first used to copy a config came back null.
+        /// </summary>
+        [TestMethod]
+        public void PeerConnectionConfig_Clone_CopiesAndIsIndependent()
+        {
+            var stun = new RTCIceServerConfig { Urls = new[] { "stun:stun.example.test:3478" } };
+            var original = new RTCPeerConnectionConfig { IceServers = new[] { stun }, IceTransportPolicy = "relay", BundlePolicy = "max-bundle", X_SctpMaxBurst = 64 };
+            var copy = original.Clone();
+            if (ReferenceEquals(copy, original)) throw new Exception("Clone returned the same object");
+            if (copy.IceTransportPolicy != "relay" || copy.BundlePolicy != "max-bundle" || copy.X_SctpMaxBurst != 64 || copy.IceServers?.Length != 1)
+                throw new Exception("Clone did not copy the settings");
+            copy.IceServers = new[] { stun, new RTCIceServerConfig { Urls = new[] { "turn:turn.example.test:3478" }, Username = "u", Credential = "c" } };
+            if (original.IceServers!.Length != 1) throw new Exception("replacing the copy's IceServers changed the original");
+        }
+
+        /// <summary>
         /// Verify peer connection with ICE transport policy "relay" config.
         /// </summary>
         [TestMethod]

@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.5.10 (2026-12-01)
+
+SpawnDev.RTC.Server 2.5.10 and SpawnDev.SIPSorcery 10.0.18 ship alongside. **Security: redeploy any server running the TURN server.**
+
+- **The TURN server no longer stops for everyone after one bad event.** Before, one of these ended its UDP receive loop, and
+  from then on nobody could allocate until a restart:
+  - a single malformed datagram, which needs no credentials (an XOR-PEER-ADDRESS claiming IPv6 with no address bytes threw
+    while parsing);
+  - on Windows, a client that went away (the ICMP "port unreachable" surfaces as `ConnectionReset` on the shared socket).
+  Found through SpawnDev.Swarm's tracker-TURN tests: after Chrome closed its connections, desktop peers got no relay
+  candidates at all. Each datagram is now processed under its own catch, transient UDP errors are skipped on the server and
+  relay sockets, and Windows connection-reset reporting is off.
+  - Tests: `TurnServer_KeepsServing_AfterAMalformedDatagram` (red with the catch rethrowing) and
+    `TurnServer_KeepsServing_AfterAClientGoesAway` (red on 2.5.9).
+- `RTCPeerConnectionConfig.Clone()`: a shallow copy of every setting, without reflection, so it works in trimmed browser
+  builds. Swarm's tracker TURN builds each connection's config from it. Test `PeerConnectionConfig_Clone_CopiesAndIsIndependent`
+  (both lanes).
+
 ## 2.5.9 (2026-12-01)
 
 SpawnDev.RTC.Server 2.5.9 ships alongside (no server change); SpawnDev.SIPSorcery 10.0.17 (unchanged). For Swarm's tracker TURN
