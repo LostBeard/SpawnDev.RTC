@@ -79,8 +79,17 @@ namespace SpawnDev.RTC.Desktop
         }
 
         // --- Send: universal ---
-        public void Send(string data) => NativeChannel.send(data);
-        public void Send(byte[] data) => NativeChannel.send(data);
+        // A channel that is not open refuses to send, as the browser does (InvalidStateError). SIPSorcery logged a warning and DROPPED
+        // the message, so a send on a still-connecting channel was lost silently on desktop only (2026-12-01: RTC's
+        // Signaling.Embedded_TwoPeers sent 500 ms after getting its channel and lost the message whenever opening took longer).
+        private void EnsureOpen()
+        {
+            if (NativeChannel.readyState != SIPSorcery.Net.RTCDataChannelState.open)
+                throw new InvalidOperationException($"InvalidStateError: data channel '{Label}' is {ReadyState}, not open; a message sent now would be lost.");
+        }
+
+        public void Send(string data) { EnsureOpen(); NativeChannel.send(data); }
+        public void Send(byte[] data) { EnsureOpen(); NativeChannel.send(data); }
 
         // --- Send: JS types (not supported on desktop) ---
         public void Send(ArrayBuffer data) =>

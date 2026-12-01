@@ -793,8 +793,10 @@ namespace PlaywrightMultiTest
             {
                 LogStatus($"[Signaling Embedded] A got dc '{ch.Label}' state={ch.ReadyState}");
                 ch.OnStringMessage += m => { LogStatus($"[Signaling Embedded] A got: {m}"); msgFromB.TrySetResult(m); };
-                ch.OnOpen += () => { LogStatus("[Signaling Embedded] A dc open"); };
-                Task.Run(async () => { await Task.Delay(500); ch.Send("from A"); LogStatus("[Signaling Embedded] A sent"); });
+                // Send once the channel is open (a send on a connecting channel throws, as in browsers; it was sent after a fixed 500 ms).
+                void SendA() { ch.Send("from A"); LogStatus("[Signaling Embedded] A sent"); }
+                ch.OnOpen += () => { LogStatus("[Signaling Embedded] A dc open"); SendA(); };
+                if (ch.ReadyState == "open") SendA();
             };
             handlerA.OnPeerConnection += (_, id) => LogStatus($"[Signaling Embedded] A peer: {id[..8]}");
 
@@ -809,8 +811,9 @@ namespace PlaywrightMultiTest
             {
                 LogStatus($"[Signaling Embedded] B got dc '{ch.Label}' state={ch.ReadyState}");
                 ch.OnStringMessage += m => { LogStatus($"[Signaling Embedded] B got: {m}"); msgFromA.TrySetResult(m); };
-                ch.OnOpen += () => { LogStatus("[Signaling Embedded] B dc open"); };
-                Task.Run(async () => { await Task.Delay(500); ch.Send("from B"); LogStatus("[Signaling Embedded] B sent"); });
+                void SendB() { ch.Send("from B"); LogStatus("[Signaling Embedded] B sent"); }
+                ch.OnOpen += () => { LogStatus("[Signaling Embedded] B dc open"); SendB(); };
+                if (ch.ReadyState == "open") SendB();
             };
             handlerB.OnPeerConnection += (_, id) => LogStatus($"[Signaling Embedded] B peer: {id[..8]}");
 
@@ -1004,7 +1007,9 @@ namespace PlaywrightMultiTest
             handler.OnDataChannel += (ch, _) =>
             {
                 ch.OnStringMessage += m => { LogStatus($"[Signaling XPlat] Desktop got: {m}"); desktopMsg.TrySetResult(m); };
-                Task.Run(async () => { await Task.Delay(500); ch.Send("from desktop"); LogStatus("[Signaling XPlat] Desktop sent"); });
+                void SendD() { ch.Send("from desktop"); LogStatus("[Signaling XPlat] Desktop sent"); } // on open (a send on a connecting channel throws)
+                ch.OnOpen += SendD;
+                if (ch.ReadyState == "open") SendD();
             };
             handler.OnPeerConnection += (_, id) => LogStatus($"[Signaling XPlat] Desktop peer: {id[..8]}");
 

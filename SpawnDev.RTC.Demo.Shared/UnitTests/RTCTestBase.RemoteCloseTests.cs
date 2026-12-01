@@ -34,7 +34,7 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
             await pc1.SetRemoteDescription(answer);
             if (dc1.ReadyState == "open") dc1Open.TrySetResult();
             var both = Task.WhenAll(dc1Open.Task, dc2Task.Task);
-            if (await Task.WhenAny(both, Task.Delay(20000)) != both) throw new Exception("data channels did not open within 20 s");
+            if (await Task.WhenAny(both, Task.Delay(20000)) != both) throw new Exception($"data channels did not open within 20 s ({LinkDiagnostics(pc1, pc2)})");
             return (pc1, pc2, dc1, await dc2Task.Task);
         }
 

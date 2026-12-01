@@ -28,7 +28,7 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
             await b.SetLocalDescription(answer);
             await a.SetRemoteDescription(answer);
             var both = Task.WhenAll(aOpen.Task, bChannel.Task);
-            if (await Task.WhenAny(both, Task.Delay(20000)) != both) throw new Exception("the data channel did not open within 20 s");
+            if (await Task.WhenAny(both, Task.Delay(20000)) != both) throw new Exception($"the data channel did not open within 20 s ({LinkDiagnostics(a, b)})");
             return (a, b, chA, await bChannel.Task);
         }
 

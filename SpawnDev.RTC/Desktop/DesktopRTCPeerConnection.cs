@@ -479,6 +479,16 @@ namespace SpawnDev.RTC.Desktop
 
         public void Close() => NativeConnection.close();
 
+        /// <summary>
+        /// Diagnostics for a connection whose ICE failed: the ICE state, local and remote candidates, and every candidate pair with its
+        /// state, checks this side sent and whether the remote has sent a check on it (SpawnDev.SIPSorcery's RtpIceChannel.GetDiagnostics).
+        /// </summary>
+        public string GetIceDiagnostics()
+        {
+            try { return NativeConnection.GetRtpChannel()?.GetDiagnostics() ?? "no ICE channel"; }
+            catch (Exception ex) { return "ICE diagnostics unavailable: " + ex.Message; }
+        }
+
         private void HandleIceCandidate(RTCIceCandidate candidate)
         {
             OnIceCandidate?.Invoke(new RTCIceCandidateInit

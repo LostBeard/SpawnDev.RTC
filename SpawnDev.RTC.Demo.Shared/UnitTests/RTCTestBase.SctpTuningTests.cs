@@ -33,7 +33,7 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
             var answer = await answerer.CreateAnswer();
             await answerer.SetLocalDescription(answer);
             await offerer.SetRemoteDescription(answer);
-            if (await Task.WhenAny(opened.Task, Task.Delay(20000)) != opened.Task) throw new Exception("the data channel never opened");
+            if (await Task.WhenAny(opened.Task, Task.Delay(20000)) != opened.Task) throw new Exception($"the data channel never opened ({LinkDiagnostics(offerer, answerer)})");
 
             var a = ((DesktopRTCPeerConnection)offerer).NativeConnection.sctp.RTCSctpAssociation;
             var b = ((DesktopRTCPeerConnection)answerer).NativeConnection.sctp.RTCSctpAssociation;

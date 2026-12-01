@@ -1,5 +1,27 @@
 # Changelog
 
+## 2.5.4 (2026-12-01)
+
+On SpawnDev.SIPSorcery 10.0.15. SpawnDev.RTC.Server 2.5.4 ships alongside.
+
+- **Desktop: `Send` on a data channel that is not open now throws** (`InvalidOperationException`, message starting
+  "InvalidStateError"), as the browser's `send()` does. SIPSorcery logged a warning and DROPPED the message, so a send on a
+  still-connecting channel was lost silently on desktop only. Found from RTC's own `Signaling.Embedded_TwoPeers`, which sent 500 ms
+  after getting its channel: on a slower night it failed 3 of 10 (on the committed code too), because the channel took longer than
+  500 ms to open. The test (and the XPlat one) now send on open: 10 of 10. A caller that sent before open now gets an exception
+  instead of a lost message (SpawnDev.Swarm already checks `ReadyState == "open"` before every send). Test
+  `DataChannel_SendBeforeOpen_Throws` (both lanes), red when the check is removed.
+
+- `DesktopRTCPeerConnection.GetIceDiagnostics()` (fork: `RtpIceChannel.GetDiagnostics()`): the ICE state, the local and remote
+  candidates, and every candidate pair with its state, the checks this side sent, and whether the remote side has sent a check on it. For
+  explaining a connection whose ICE failed (SpawnDev.Swarm PLAN item 2a: in-process links failing ICE on both sides, only under
+  load). A connected pair on GATEGAMER reads: `ice connected, checklist Completed, local [host/udp 192.168.1.166:53064], remote
+  [host/udp 192.168.1.166:53066, ...], pairs [host/udp :::53064 -> host/udp 192.168.1.166:53066 Succeeded sent 1 nominated, remote
+  checked it 0.3s ago, first check 0.3s ago]`.
+- Tests: `PeerConnection_IceDiagnostics_DescribeCandidatesAndPairs` (red when the diagnostics are empty);
+  `PeerConnection_Close_ReleasesUdpSocketsAtOnce` and `PeerConnection_ManyCycles_NoUdpEndpointsLeftBehind` (guards from Data's
+  WSAENOBUFS report: closing releases both UDP sockets at once; red when the channel is not closed).
+
 ## 2.5.3 (2026-11-30)
 
 On SpawnDev.SIPSorcery 10.0.14. SpawnDev.RTC.Server 2.5.3 ships alongside.

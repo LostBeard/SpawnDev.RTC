@@ -11,6 +11,17 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
     {
         private static void Must(bool condition, string message) { if (!condition) throw new Exception(message); }
 
+        /// <summary>
+        /// For a link that did not open: both connections' states and, on desktop, their ICE candidates and candidate-pair states
+        /// (SpawnDev.Swarm PLAN item 2a: in-process links failing ICE on both sides, only while the browser lane runs).
+        /// </summary>
+        internal static string LinkDiagnostics(IRTCPeerConnection a, IRTCPeerConnection b)
+        {
+            static string D(string n, IRTCPeerConnection pc) => $"{n}: connection {pc.ConnectionState}, ice {pc.IceConnectionState}" +
+                (pc is SpawnDev.RTC.Desktop.DesktopRTCPeerConnection d ? $" [{d.GetIceDiagnostics()}]" : "");
+            return $"{D("A", a)}; {D("B", b)}";
+        }
+
         private static System.Net.Sockets.Socket RtpSocketOf(IRTCPeerConnection pc) =>
             ((SpawnDev.RTC.Desktop.DesktopRTCPeerConnection)pc).NativeConnection.GetRtpChannel().RtpSocket;
 
@@ -28,6 +39,48 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
             while ((!sa.SafeHandle.IsClosed || !sb.SafeHandle.IsClosed) && DateTime.UtcNow < by) await Task.Delay(50);
             Must(sa.SafeHandle.IsClosed && sb.SafeHandle.IsClosed,
                 $"after Close + Dispose the RTP/ICE sockets are still open (a: {(sa.SafeHandle.IsClosed ? "closed" : "OPEN")}, b: {(sb.SafeHandle.IsClosed ? "closed" : "OPEN")}): they wait for the GC");
+        }
+
+        /// <summary>
+        /// Desktop: a connected pair's ICE diagnostics (for explaining a failed connection, SpawnDev.Swarm PLAN item 2a) name the
+        /// connection's state, its host candidates, and at least one candidate pair that succeeded. (Whether the remote has sent its own
+        /// check on that pair is reported but not required: the controlling side can succeed from its check's response first.)
+        /// </summary>
+        [TestMethod(Timeout = 60_000)]
+        public async Task PeerConnection_IceDiagnostics_DescribeCandidatesAndPairs()
+        {
+            if (OperatingSystem.IsBrowser()) return;
+            var (a, b, _, _) = await OpenPerfChannelAsync();
+            try
+            {
+                var d = ((SpawnDev.RTC.Desktop.DesktopRTCPeerConnection)a).GetIceDiagnostics();
+                Must(d.Contains("ice connected") && d.Contains("local [host/") && d.Contains("remote [") && d.Contains("Succeeded") && d.Contains("sent "),
+                    $"the ICE diagnostics of a connected pair do not describe it: {d}");
+            }
+            finally
+            {
+                a.Close(); b.Close(); a.Dispose(); b.Dispose();
+            }
+        }
+
+        /// <summary>
+        /// Both platforms: sending on a data channel that is not open yet throws (the browser's InvalidStateError) instead of losing the
+        /// message. Desktop used to log a warning and drop it.
+        /// </summary>
+        [TestMethod(Timeout = 30_000)]
+        public async Task DataChannel_SendBeforeOpen_Throws()
+        {
+            var pc = RTCPeerConnectionFactory.Create(new RTCPeerConnectionConfig());
+            try
+            {
+                var ch = pc.CreateDataChannel("early");
+                Must(ch.ReadyState == "connecting", $"a new channel on an unconnected peer connection is {ch.ReadyState}, expected connecting");
+                Exception? thrown = null;
+                try { ch.Send("lost?"); } catch (Exception ex) { thrown = ex; }
+                Must(thrown != null, "Send on a connecting data channel did not throw: the message would be lost silently");
+                await Task.CompletedTask;
+            }
+            finally { pc.Close(); pc.Dispose(); }
         }
 
         /// <summary>
