@@ -324,7 +324,7 @@ The matching BitTorrent-side protocol docs (peer wire protocol, BEP extensions, 
 
 ## Test Results
 
-**324 pass / 0 fail / 3 skip** across browser (Chrome) and desktop (.NET) via PlaywrightMultiTest as of 1.0.7-rc.1 (RTC.Server). The 3 skips are platform-conditional (browser-only tests in the desktop runtime).
+**382 pass / 0 fail / 3 skip** (385) across browser (Chrome) and desktop (.NET) via PlaywrightMultiTest, as of 2.5.12 (2026-12-01). The 3 skips are platform-conditional. Every run is logged to `_TestStats/SpawnDev.RTC.jsonl`.
 
 - **Video pixel verification:** red canvas -> WebRTC -> verify red pixels arrive. Blue canvas -> verify blue. Split-screen (left=red, right=green) -> verify spatial accuracy
 - **Data integrity:** SHA-256 verified 32KB payloads, 50-chunk ordered delivery with per-byte verification, 256KB max payload, simultaneous bidirectional messaging, Unicode (emoji, CJK, Arabic)
@@ -332,6 +332,11 @@ The matching BitTorrent-side protocol docs (peer wire protocol, BEP extensions, 
 - **Stress:** 5 simultaneous peer pairs, 100-message rapid burst, 20 channels rapid create/close, 10x GetStats without leaking
 - **Cross-platform:** desktop SipSorcery peer connects to browser Chrome peer via embedded signal server
 - **Tracker signaling:** peers connect via embedded tracker AND live openwebtorrent.com
+- **TURN:**
+  - tracker-issued credentials: request, allocate, refresh, and the tracker gate;
+  - credentials re-requested after a tracker reconnect;
+  - relay-only paths, hairpin between two allocations, and a TURN server that keeps serving after malformed or vanished clients.
+- **ICE:** the responder answers a check from a known candidate before its checklist entry with success (the intermittent "data channels did not open" race, fixed in 2.5.12). The ICE diagnostics carry counters that never reset.
 - **API coverage:** every interface property readable, double-dispose safe, connection state machine, SDP content verification, ICE gathering, negotiated channels, renegotiation, perfect negotiation, DTMF, transceivers
 
 ## Why a SipSorcery Fork?
@@ -339,6 +344,13 @@ The matching BitTorrent-side protocol docs (peer wire protocol, BEP extensions, 
 SipSorcery 10.0.3+ ships a completely rewritten DTLS/SRTP stack ("SharpSRTP") that has known interoperability issues with browser WebRTC peers for data-channel-only connections. The RTLink project (SpawnDev's game networking library) bundles SipSorcery v6.0.11 with the original BouncyCastle DTLS stack, which reliably connects to Chrome, Firefox, and Edge.
 
 SpawnDev.RTC maintains a fork that preserves the proven DTLS/SRTP interop while incorporating upstream improvements to ICE, SDP, SCTP, and data channel handling.
+
+Fixes the fork carries beyond upstream (details in `Src/sipsorcery/CHANGELOG.md`):
+- DTLS receive no longer polls with a 25 ms sleep. Desktop data-channel throughput went up 28x and idle round trips dropped from ~59 ms to under 10.
+- Closing a peer connection sends an SCTP ABORT first, so the remote's channels close at once instead of after ~20 s.
+- TURN server hardening: authenticated refreshes, a lifetime cap, relay between its own allocations, and it keeps serving after a malformed datagram or a client that went away.
+- ICE responder race (10.0.20): a check that beat its checklist entry got a binding error, which failed the requester's only pair.
+- ICE diagnostics (`GetIceDiagnostics()`) with counters that never reset.
 
 ## Developing / Releasing
 

@@ -3,6 +3,7 @@
 **Goal:** 100% W3C WebRTC API coverage on both browser and desktop platforms, with full test coverage for every feature.
 
 **Last updated:** 2026-04-25
+**Status note (2026-12-02, Seven):** SpawnDev.RTC / RTC.Server are at **2.5.12** (suite 382/0/3 of 385, both lanes). Since this plan was last updated, the work went into tracker-issued TURN credentials, TURN server hardening, ICE fixes and desktop throughput (see CHANGELOG.md and `Src/sipsorcery/CHANGELOG.md`). This plan's own open items have NOT been re-reviewed since its last update: check each against the code before acting on it.
 **Current state:** 323 pass / 0 fail / 3 skip PlaywrightMultiTest suite (browser + desktop) at 1.1.6 stable; full API surface implemented; Phase 4a audio + Phase 4b H.264 video bridges shipped 2026-04-23; SipSorcery fork `MediaStreamTrack.StreamStatus` setter widened to public 2026-04-25.
 
 ---

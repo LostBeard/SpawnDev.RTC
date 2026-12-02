@@ -107,6 +107,35 @@ builder.Services.AddRtcStunTurn(opts =>
 
 Or use the `SpawnDev.RTC.ServerApp` / `SpawnDev.WebTorrent.ServerApp` turnkey binaries - set `RTC__StunTurn__TrackerGated=true` in env and it wires itself up.
 
+### Tracker-issued credentials (clients ask the tracker; 2.5.6+)
+
+The tracker can hand each announced peer its own short-lived TURN credentials, so no client ever holds the shared secret. Pair the issuer with the tracker-gated resolver above, and the credentials work only while that peer stays announced.
+
+Server:
+
+```csharp
+var tracker = app.UseRtcSignaling("/announce", new TrackerServerOptions
+{
+    TurnCredentials = EphemeralTurnCredentials.Issuer("<secret>",
+        new[] { "turn:turn.example.com:3478?transport=udp" }, TimeSpan.FromHours(24)),
+});
+```
+
+Client:
+
+```csharp
+await client.AnnounceAsync(room, new AnnounceOptions { Event = "started", NumWant = 0 });
+// The tracker answers only peers it has seen announce.
+var creds = await client.RequestTurnCredentialsAsync(keepFresh: true);
+// creds.Urls / Username / Credential / ExpiresAt; also client.TurnCredentials and the OnTurnCredentials event.
+```
+
+- **`keepFresh: true`:**
+  - The client re-requests at 3/4 of the lifetime.
+  - Since 2.5.11 it also re-requests at once after a tracker reconnect. A restarted tracker may hold a new secret, so the credentials held before could already be refused.
+- **Per-connection config:** set `RtcPeerConnectionRoomHandler.ConfigProvider`. Each new connection then takes the current credentials. Use `RTCPeerConnectionConfig.Clone()` to copy a base config and append the TURN entry, so the shared config is never mutated.
+- **SpawnDev.Swarm:** it wraps all of this as `SwarmConnector.UseTrackerTurn`.
+
 ### Period-rotating sub-secrets
 
 For deployments that want to rotate the master TURN secret without disrupting in-flight sessions. The resolver derives a per-period sub-secret as `HMAC-SHA256(masterSecret, floor(expiryUnix / periodSeconds))`; both sides derive the same sub-secret from the expiry time in the username. If the master leaks, only credentials whose expiry falls in still-valid periods are at risk.
