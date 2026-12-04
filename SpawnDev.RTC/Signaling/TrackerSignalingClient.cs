@@ -601,7 +601,8 @@ public sealed class TrackerSignalingClient : ISignalingClient
         {
             var stats = new SignalingSwarmStats(
                 data.TryGetProperty("complete", out var cp) ? cp.GetInt32() : 0,
-                data.TryGetProperty("incomplete", out var ip) ? ip.GetInt32() : 0);
+                data.TryGetProperty("incomplete", out var ip) ? ip.GetInt32() : 0,
+                data.TryGetProperty("downloaders", out var dp) && dp.ValueKind == JsonValueKind.Number ? dp.GetInt32() : null);
             if (_roomKeys.TryGetValue(responseInfoHash, out var rk))
                 OnSwarmStats?.Invoke(rk, stats);
         }
@@ -752,7 +753,7 @@ public sealed class TrackerSignalingClient : ISignalingClient
     /// <summary>Periodic re-announce of every active room at the tracker-given interval. Re-generates fresh
     /// WebRTC offers per room (via the room handler's CreateOffersAsync); the Layer 1-3 dedup collapses offers
     /// to already-connected remotes while pairing newly-arrived peers. Mirrors the JS WebTorrent /
-    /// bittorrent-tracker re-announce loop. Event=null marks it periodic (not started/completed/stopped).</summary>
+    /// bittorrent-tracker re-announce loop. Ordinary events are cleared; BEP 21 repeats event=paused.</summary>
     private void ReAnnounceAll() => _ = ReAnnounceAllAsync();
 
     private Task ReAnnounceAllAsync()
@@ -764,7 +765,7 @@ public sealed class TrackerSignalingClient : ISignalingClient
             if (!_lastAnnounceOptions.TryGetValue(kv.Key, out var last)) continue;
             var periodic = new AnnounceOptions
             {
-                Event = null,
+                Event = last.Event == "paused" ? "paused" : null,
                 NumWant = last.NumWant,
                 Uploaded = last.Uploaded,
                 Downloaded = last.Downloaded,
