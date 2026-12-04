@@ -38,6 +38,7 @@ internal sealed class AnnounceResponse
     [JsonPropertyName("interval")] public int Interval { get; set; }
     [JsonPropertyName("complete")] public int Complete { get; set; }
     [JsonPropertyName("incomplete")] public int Incomplete { get; set; }
+    [JsonPropertyName("downloaders")] public int Downloaders { get; set; }
 
     [JsonPropertyName("peers")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
