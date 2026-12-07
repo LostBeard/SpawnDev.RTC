@@ -155,8 +155,17 @@ namespace PlaywrightMultiTest
             var projects = ProjectDiscovery.GetWorkspaceRoot();
             LogStatus($"Found {projects.Count()} projects");
             // add tests to _tests list based on the projects found. You can use the ProjectDetails to determine what kind of project it is and how to get the tests from it. For example, if it's a Blazor WASM project, you might want to start a Playwright instance and navigate to the app to get the tests. If it's a console app, you might want to run the exe with a specific argument to get the tests.
+            // PMT_SKIP_BROWSER=1: skip the browser lane entirely (no WASM publish, no Chrome). For desktop-only
+            // scoped runs while another agent holds the GPU / browser; the default run still covers every lane.
+            bool skipBrowser = Environment.GetEnvironmentVariable("PMT_SKIP_BROWSER") == "1";
+            if (skipBrowser) LogStatus("PMT_SKIP_BROWSER=1: browser lane skipped (no WASM publish, no Chrome).");
             foreach (var project in projects)
             {
+                if (project.AppProjectType == ProjectType.BlazorWasm && skipBrowser)
+                {
+                    LogStatus($"Skipping {project.Name} (PMT_SKIP_BROWSER=1).");
+                    continue;
+                }
                 if (project.AppProjectType == ProjectType.BlazorWasm)
                 {
                     var testableProject = new TestableBlazorWasm

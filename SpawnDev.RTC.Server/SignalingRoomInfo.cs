@@ -20,9 +20,14 @@ public sealed class SignalingRoomInfo
     /// </summary>
     public ConcurrentDictionary<string, SignalingPeer> Peers { get; } = new();
 
+    /// <summary>Current seeder count: peers whose latest announce in this room had <c>left=0</c> (or
+    /// <c>completed</c> without <c>left</c>). Reported as <c>complete</c>.</summary>
     public int SeederCount => Peers.Values.Count(p => p.RoomStates.TryGetValue(RoomKey, out var s) && s.IsSeeder);
+    /// <summary>Current incomplete count, BEP 21 partial seeds included. Reported as <c>incomplete</c>.</summary>
     public int LeechCount => Peers.Values.Count(p => p.RoomStates.TryGetValue(RoomKey, out var s) && !s.IsSeeder);
+    /// <summary>BEP 21: incomplete peers actively downloading, partial seeds excluded. Reported as <c>downloaders</c>.</summary>
     public int DownloaderCount => Peers.Values.Count(p => p.RoomStates.TryGetValue(RoomKey, out var s) && !s.IsSeeder && !s.IsPartialSeed);
+    /// <summary>BEP 21: incomplete, upload-only peers whose latest announce was <c>event=paused</c>.</summary>
     public int PartialSeedCount => Peers.Values.Count(p => p.RoomStates.TryGetValue(RoomKey, out var s) && s.IsPartialSeed);
 
     internal SignalingRoomInfo(string roomKey)

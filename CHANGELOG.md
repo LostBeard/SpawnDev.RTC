@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- BEP 21 partial seeds in the tracker (PR #1, contributed by jasminsehic): `event=paused` registers an incomplete, upload-only
+  peer that stays in the swarm and keeps receiving relayed offers. Seeder state is per peer per room and no longer sticky
+  (a peer announcing `left>0` after seeding counts as incomplete again). Announce responses add `downloaders` (incomplete
+  peers minus partial seeds); `SignalingRoomInfo` adds `DownloaderCount` / `PartialSeedCount`.
+  - Goes beyond the JS bittorrent-tracker reference, which treats `paused` as an update, keeps `complete` sticky and sends
+    no `downloaders`. Clients that ignore unknown fields are unaffected.
+- `TrackerSignalingClient` keeps `event=paused` on its periodic re-announces; `SignalingSwarmStats.Downloaders` (null when
+  the tracker does not send it).
+- Tests: `DesktopTrackerBep21Tests` (5, desktop lane, real Kestrel tracker + WebSockets), red-checked on both the tracker
+  and the client halves.
+- PlaywrightMultiTest: `PMT_SKIP_BROWSER=1` skips the browser lane (no WASM publish, no Chrome) for desktop-only scoped runs.
+
 ## 2.5.12 (2026-12-01)
 
 SpawnDev.RTC.Server 2.5.12 ships alongside (no server change); SpawnDev.SIPSorcery 10.0.20.
