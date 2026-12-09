@@ -158,6 +158,66 @@ namespace SpawnDev.RTC.DemoConsole.UnitTests
             Check(stats.Any(s => s.Downloaders == 1), "no swarm stats with downloaders=1 were reported");
         }
 
+        /// <summary>
+        /// An announce whose offers are still being built must not land on the tracker AFTER a newer announce with
+        /// its older stats: a download that completes (announces "completed", left=0) while a regular announce is
+        /// gathering offers must stay a seeder. Found in the WebTorrent 4.2.14 gate on SpawnDev.RTC.Server 2.5.13,
+        /// whose per-announce seeder state made the stale left visible.
+        /// </summary>
+        [TestMethod]
+        public async Task Bep21_RtcSignalingClient_SlowOffers_SendTheNewestStats()
+        {
+            await using var host = await TrackerHost.StartAsync();
+            var room = RoomKey.FromBytes(Encoding.ASCII.GetBytes(RoomA));
+            await using var client = new TrackerSignalingClient(host.Endpoint.ToString(),
+                Enumerable.Repeat((byte)'s', 20).ToArray());
+            var handler = new GatedOfferHandler();
+            client.Subscribe(room, handler);
+            for (int i = 0; i < 50 && !client.IsConnected; i++)
+                await Task.Delay(100);
+            Check(client.IsConnected, "RTC signaling socket did not connect");
+
+            // A regular announce while downloading (left 500) starts building offers, and is held there.
+            var slow = client.AnnounceAsync(room, new AnnounceOptions { Left = 500, NumWant = 5 });
+            await handler.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+            // The download completes meanwhile: "completed" builds no offers, so it reaches the tracker first.
+            await client.AnnounceAsync(room, new AnnounceOptions { Event = "completed", Left = 0, NumWant = 5 });
+            for (int i = 0; i < 50 && (!host.Server.Rooms.TryGetValue(RoomA, out var r) || r.SeederCount != 1); i++)
+                await Task.Delay(100);
+            Eq(1, host.Server.Rooms[RoomA].SeederCount, "SeederCount after completed");
+
+            // The held announce now goes out. It must carry the newest stats (left 0), not the left 500 it started with.
+            handler.Release.SetResult();
+            await slow.WaitAsync(TimeSpan.FromSeconds(10));
+            for (int i = 0; i < 20; i++)
+            {
+                Eq(1, host.Server.Rooms[RoomA].SeederCount, "SeederCount after the held announce landed");
+                await Task.Delay(50);
+            }
+            Eq(0, host.Server.Rooms[RoomA].DownloaderCount, "DownloaderCount after the held announce landed");
+        }
+
+        /// <summary>A room handler whose offer generation waits until released (a slow ICE gather), producing no offers.</summary>
+        private sealed class GatedOfferHandler : ISignalingRoomHandler
+        {
+            public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            public async Task<IReadOnlyList<SignalingOffer>> CreateOffersAsync(int count, CancellationToken ct)
+            {
+                Entered.TrySetResult();
+                await Release.Task.WaitAsync(ct);
+                return Array.Empty<SignalingOffer>();
+            }
+
+            public Task<string?> HandleOfferAsync(byte[] remotePeerId, byte[] offerId, string offerSdp, CancellationToken ct)
+                => Task.FromResult<string?>(null);
+
+            public Task HandleAnswerAsync(byte[] remotePeerId, byte[] offerId, string answerSdp, CancellationToken ct)
+                => Task.CompletedTask;
+        }
+
         private static void Check(bool condition, string failure)
         {
             if (!condition) throw new Exception(failure);

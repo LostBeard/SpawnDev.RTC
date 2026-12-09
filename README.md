@@ -324,7 +324,7 @@ The matching BitTorrent-side protocol docs (peer wire protocol, BEP extensions, 
 
 ## Test Results
 
-**387 pass / 0 fail / 3 skip** (390) across browser (Chrome) and desktop (.NET) via PlaywrightMultiTest, as of 2.5.13 (2026-12-09). The 3 skips are platform-conditional. Every run is logged to `_TestStats/SpawnDev.RTC.jsonl`.
+**388 pass / 0 fail / 3 skip** (391) across browser (Chrome) and desktop (.NET) via PlaywrightMultiTest, as of 2.5.14 (2026-12-09). The 3 skips are platform-conditional. Every run is logged to `_TestStats/SpawnDev.RTC.jsonl`.
 
 - **Video pixel verification:** red canvas -> WebRTC -> verify red pixels arrive. Blue canvas -> verify blue. Split-screen (left=red, right=green) -> verify spatial accuracy
 - **Data integrity:** SHA-256 verified 32KB payloads, 50-chunk ordered delivery with per-byte verification, 256KB max payload, simultaneous bidirectional messaging, Unicode (emoji, CJK, Arabic)

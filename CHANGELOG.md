@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.5.14 (2026-12-09)
+
+SpawnDev.RTC.Server 2.5.14 ships alongside (no server change); still on SpawnDev.SIPSorcery 10.0.20.
+
+- Fix: `TrackerSignalingClient` - a regular announce builds its WebRTC offers before it sends (ICE gathering, often hundreds
+  of ms). An announce made meanwhile ("completed", left=0, builds no offers) reached the tracker first, and the slow one then
+  landed with the OLDER stats. With 2.5.13's per-announce seeder state (BEP 21) a finished download went back to being a
+  leecher until the next interval. The slow announce now sends the newest uploaded / downloaded / left, keeps its own
+  "started", and takes paused / not-paused from the newest state. Found in the SpawnDev.WebTorrent 4.2.14 gate
+  (`Downloader_IsASeederOnTheTracker_AfterItCompletes`: 1 seeder of 2). Test
+  `Bep21_RtcSignalingClient_SlowOffers_SendTheNewestStats` (desktop lane).
+
 ## 2.5.13 (2026-12-09)
 
 SpawnDev.RTC.Server 2.5.13 ships alongside; still on SpawnDev.SIPSorcery 10.0.20.

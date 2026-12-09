@@ -264,6 +264,19 @@ public sealed class TrackerSignalingClient : ISignalingClient
             {
                 var offers = await BuildOffersAsync(handler, numwant, roomKey, ct).ConfigureAwait(false);
                 msg.Offers = offers.Count > 0 ? offers.ToArray() : null;
+
+                // 🔴 OFFERS TAKE TIME (ICE gathering, often hundreds of ms). An announce made meanwhile - "completed"
+                // with left=0 builds no offers - reaches the tracker FIRST, and this one would land after it carrying
+                // the OLDER stats. A tracker that classifies each announce (SpawnDev.RTC.Server 2.5.13, BEP 21) then
+                // turns a finished download back into a leecher until the next interval. Send the newest stats; keep
+                // this announce's own "started", but take paused / not-paused from the newest state.
+                if (_lastAnnounceOptions.TryGetValue(infoHashBinary, out var latest) && !ReferenceEquals(latest, options))
+                {
+                    msg.Uploaded = latest.Uploaded;
+                    msg.Downloaded = latest.Downloaded;
+                    msg.Left = latest.Left;
+                    if (msg.Event is null or "paused") msg.Event = latest.Event == "paused" ? "paused" : null;
+                }
             }
 
             await SendAsync(msg, ct).ConfigureAwait(false);
