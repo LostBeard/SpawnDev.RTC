@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 2.5.13 (2026-12-09)
+
+SpawnDev.RTC.Server 2.5.13 ships alongside; still on SpawnDev.SIPSorcery 10.0.20.
 
 - BEP 21 partial seeds in the tracker (PR #1, contributed by jasminsehic): `event=paused` registers an incomplete, upload-only
   peer that stays in the swarm and keeps receiving relayed offers. Seeder state is per peer per room and no longer sticky
