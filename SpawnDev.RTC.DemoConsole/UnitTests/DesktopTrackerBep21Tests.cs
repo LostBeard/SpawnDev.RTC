@@ -198,6 +198,50 @@ namespace SpawnDev.RTC.DemoConsole.UnitTests
             Eq(0, host.Server.Rooms[RoomA].DownloaderCount, "DownloaderCount after the held announce landed");
         }
 
+        /// <summary>
+        /// A room that is LEFT ("stopped" then Unsubscribe, as SpawnDev.WebTorrent does when a torrent is removed) while
+        /// an announce is still building its offers must stay left: the held announce must not put the peer back into
+        /// the room. Found in the SpawnDev.WebTorrent 4.2.14 gate (a removed seeder reappeared on the tracker).
+        /// </summary>
+        [TestMethod]
+        public async Task RtcSignalingClient_SlowOffers_AfterStoppedAndUnsubscribe_DoNotRejoin()
+        {
+            await using var host = await TrackerHost.StartAsync();
+            var room = RoomKey.FromBytes(Encoding.ASCII.GetBytes(RoomA));
+            await using var client = new TrackerSignalingClient(host.Endpoint.ToString(),
+                Enumerable.Repeat((byte)'g', 20).ToArray());
+            var handler = new GatedOfferHandler();
+            client.Subscribe(room, handler);
+            for (int i = 0; i < 50 && !client.IsConnected; i++)
+                await Task.Delay(100);
+            Check(client.IsConnected, "RTC signaling socket did not connect");
+
+            await client.AnnounceAsync(room, new AnnounceOptions { Event = "completed", Left = 0, NumWant = 5 });
+            for (int i = 0; i < 50 && (!host.Server.Rooms.TryGetValue(RoomA, out var r) || r.Peers.Count != 1); i++)
+                await Task.Delay(100);
+            Eq(1, host.Server.Rooms[RoomA].Peers.Count, "room peers after joining");
+
+            // A regular announce starts building offers and is held there...
+            var slow = client.AnnounceAsync(room, new AnnounceOptions { Left = 0, NumWant = 5 });
+            await handler.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+            // ...while the consumer leaves the room.
+            await client.AnnounceAsync(room, new AnnounceOptions { Event = "stopped", Left = 0 });
+            client.Unsubscribe(room);
+            for (int i = 0; i < 50 && host.Server.Rooms.TryGetValue(RoomA, out var r2) && r2.Peers.Count != 0; i++)
+                await Task.Delay(100);
+            Eq(0, host.Server.Rooms.TryGetValue(RoomA, out var left) ? left.Peers.Count : 0, "room peers after stopped");
+
+            handler.Release.SetResult();
+            await slow.WaitAsync(TimeSpan.FromSeconds(10));
+            for (int i = 0; i < 20; i++)
+            {
+                Eq(0, host.Server.Rooms.TryGetValue(RoomA, out var after) ? after.Peers.Count : 0,
+                    "room peers after the held announce (the peer rejoined the room it left)");
+                await Task.Delay(50);
+            }
+        }
+
         /// <summary>A room handler whose offer generation waits until released (a slow ICE gather), producing no offers.</summary>
         private sealed class GatedOfferHandler : ISignalingRoomHandler
         {

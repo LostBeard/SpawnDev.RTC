@@ -4,8 +4,8 @@
 		<TargetFramework>net10.0</TargetFramework>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
-		<Version>2.5.14</Version>
-		<PackageReleaseNotes>v2.5.14: ships with SpawnDev.RTC 2.5.14; no server change. Full history: CHANGELOG.md.</PackageReleaseNotes>
+		<Version>2.5.15</Version>
+		<PackageReleaseNotes>v2.5.15: ships with SpawnDev.RTC 2.5.15; no server change. Full history: CHANGELOG.md.</PackageReleaseNotes>
 		<GeneratePackageOnBuild>True</GeneratePackageOnBuild>
 		<GenerateDocumentationFile>true</GenerateDocumentationFile>
 		<EmbedAllSources>true</EmbedAllSources>

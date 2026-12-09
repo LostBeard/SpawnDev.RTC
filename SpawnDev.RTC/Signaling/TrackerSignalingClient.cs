@@ -270,7 +270,20 @@ public sealed class TrackerSignalingClient : ISignalingClient
                 // the OLDER stats. A tracker that classifies each announce (SpawnDev.RTC.Server 2.5.13, BEP 21) then
                 // turns a finished download back into a leecher until the next interval. Send the newest stats; keep
                 // this announce's own "started", but take paused / not-paused from the newest state.
-                if (_lastAnnounceOptions.TryGetValue(infoHashBinary, out var latest) && !ReferenceEquals(latest, options))
+                //
+                // 🔴 AND THE ROOM MAY HAVE BEEN LEFT MEANWHILE: a "stopped" announce (no offers, sent at once) or an
+                // Unsubscribe. Sending now would put this peer back into the room it left - the tracker re-adds a peer
+                // on any announce, and a pooled socket stays open, so the ghost stays until the tracker times it out
+                // (found in the SpawnDev.WebTorrent 4.2.14 gate: a removed seeder reappeared, 3 peers where 2 were).
+                if (!_roomKeys.ContainsKey(infoHashBinary)
+                    || !_lastAnnounceOptions.TryGetValue(infoHashBinary, out var latest)
+                    || latest.Event == "stopped")
+                {
+                    if (VerboseLogging)
+                        Console.WriteLine($"[TrackerSignaling] Announce dropped: room {roomKey.ToHex()[..8]}... was left while its offers were built");
+                    return;
+                }
+                if (!ReferenceEquals(latest, options))
                 {
                     msg.Uploaded = latest.Uploaded;
                     msg.Downloaded = latest.Downloaded;

@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.5.15 (2026-12-09)
+
+SpawnDev.RTC.Server 2.5.15 ships alongside (no server change); still on SpawnDev.SIPSorcery 10.0.20.
+
+- Fix: `TrackerSignalingClient` - a regular announce still building its offers when its room was LEFT (a "stopped" announce,
+  which builds no offers and goes out at once, then `Unsubscribe`) was sent afterwards and put the peer back into the room it
+  left. A pooled socket stays open, so the tracker kept the ghost until it timed out, and other peers kept sending it offers.
+  The announce is now dropped when, after its offers are built, the room is no longer subscribed or its newest announce is
+  "stopped". Not new in 2.5.14; found in the SpawnDev.WebTorrent 4.2.14 gate (a removed seeder reappeared: 3 peers where 2
+  were). Test `RtcSignalingClient_SlowOffers_AfterStoppedAndUnsubscribe_DoNotRejoin` (desktop lane).
+
 ## 2.5.14 (2026-12-09)
 
 SpawnDev.RTC.Server 2.5.14 ships alongside (no server change); still on SpawnDev.SIPSorcery 10.0.20.

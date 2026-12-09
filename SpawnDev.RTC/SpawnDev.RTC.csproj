@@ -4,8 +4,8 @@
 		<TargetFramework>net10.0</TargetFramework>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
-		<Version>2.5.14</Version>
-		<PackageReleaseNotes>v2.5.14: a regular announce whose offers took time sends the newest stats (it could undo a completed announce). Full history: CHANGELOG.md.</PackageReleaseNotes>
+		<Version>2.5.15</Version>
+		<PackageReleaseNotes>v2.5.15: an announce still building offers when its room is left (stopped / Unsubscribe) is dropped instead of rejoining the room. Full history: CHANGELOG.md.</PackageReleaseNotes>
 		<GeneratePackageOnBuild>True</GeneratePackageOnBuild>
 		<GenerateDocumentationFile>true</GenerateDocumentationFile>
 		<EmbedAllSources>true</EmbedAllSources>
