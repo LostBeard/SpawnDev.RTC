@@ -105,3 +105,14 @@ For BEP 21 partial seeds, `TrackerSignalingClient` retains `event=paused` on
 **every periodic WebSocket announce**. One-shot events (`started`, `completed`,
 `stopped`) are cleared. `SignalingSwarmStats.Downloaders` exposes the optional
 count reported by compatible trackers, while remaining null with legacy trackers.
+
+### Announces that build offers
+
+A regular announce (periodic, or one without an event) builds its WebRTC offers before it is sent, which can take
+hundreds of milliseconds of ICE gathering. Two rules keep it from going out stale (2.5.14, 2.5.15):
+
+- If a newer announce for the room was made meanwhile (for example `completed` with `left=0`, which builds no offers
+  and goes out at once), the slow announce sends the **newest** uploaded / downloaded / left and paused state, so it
+  cannot turn a finished download back into a leecher on a tracker that classifies every announce.
+- If the room was **left** meanwhile (a `stopped` announce, or `Unsubscribe`), the slow announce is dropped, so a
+  removed torrent does not rejoin the room it left.

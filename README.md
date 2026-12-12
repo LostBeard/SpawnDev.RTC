@@ -331,7 +331,7 @@ The matching BitTorrent-side protocol docs (peer wire protocol, BEP extensions, 
 - **Media pipeline:** video loopback with frame decode, audio loopback, simultaneous audio+video+data, dynamic track add/remove mid-call, getUserMedia, track settings/constraints
 - **Stress:** 5 simultaneous peer pairs, 100-message rapid burst, 20 channels rapid create/close, 10x GetStats without leaking
 - **Cross-platform:** desktop SipSorcery peer connects to browser Chrome peer via embedded signal server
-- **Tracker signaling:** peers connect via embedded tracker AND live openwebtorrent.com
+- **Tracker signaling:** peers connect via embedded tracker AND live openwebtorrent.com; BEP 21 partial-seed accounting (`paused`, per-room seeder state, `downloaders`); an announce still building offers sends the newest stats and never rejoins a room that was left
 - **TURN:**
   - tracker-issued credentials: request, allocate, refresh, and the tracker gate;
   - credentials re-requested after a tracker reconnect;
