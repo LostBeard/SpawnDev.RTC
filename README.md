@@ -17,8 +17,8 @@ SpawnDev.RTC provides a unified WebRTC interface that works identically in Blazo
 - **Browser-style API** - Mirrors the W3C WebRTC specification so web developers feel at home
 - **Data channels** - Reliable and unreliable data channels with full DCEP support
 - **Media streams** - Audio and video capture, tracks, and stream management
-- **Desktop audio + video bridges** - `DesktopRTCPeerConnection.AddTrack(IAudioTrack)` wires a [SpawnDev.MultiMedia](https://github.com/LostBeard/SpawnDev.MultiMedia) WASAPI microphone into SipSorcery's RTP encoder (Opus via Concentus, PCMU/PCMA/G722 via the built-in audio encoder). `AddTrack(IVideoTrack)` does the same for video — Windows MediaFoundation H.264 (baseline profile, low-latency, hardware-accelerated where available) feeds RFC 6184 RTP packetization. See [Docs/audio-tracks.md](Docs/audio-tracks.md) and [Docs/video-tracks.md](Docs/video-tracks.md).
-- **Simulcast** - `IRTCPeerConnection.AddTransceiver(kind, RTCRtpTransceiverInit)` accepts initial `SendEncodings` so the browser path emits a real simulcast offer (`a=simulcast:send` + `a=rid:* send` lines per RFC 8853). `IRTCRtpSender.GetParameters()` / `SetParameters()` round-trip the typed `RTCRtpSendParameters` DTO. Desktop path accepts the surface but defers real multi-layer encoding to upstream SipSorcery support — same API, partial implementation today.
+- **Desktop audio + video bridges** - `DesktopRTCPeerConnection.AddTrack(IAudioTrack)` wires a [SpawnDev.MultiMedia](https://github.com/LostBeard/SpawnDev.MultiMedia) WASAPI microphone into SipSorcery's RTP encoder (Opus via Concentus, PCMU/PCMA/G722 via the built-in audio encoder). `AddTrack(IVideoTrack)` does the same for video - Windows MediaFoundation H.264 (baseline profile, low-latency, hardware-accelerated where available) feeds RFC 6184 RTP packetization. See [Docs/audio-tracks.md](Docs/audio-tracks.md) and [Docs/video-tracks.md](Docs/video-tracks.md).
+- **Simulcast** - `IRTCPeerConnection.AddTransceiver(kind, RTCRtpTransceiverInit)` accepts initial `SendEncodings` so the browser path emits a real simulcast offer (`a=simulcast:send` + `a=rid:* send` lines per RFC 8853). `IRTCRtpSender.GetParameters()` / `SetParameters()` round-trip the typed `RTCRtpSendParameters` DTO. Desktop path accepts the surface but defers real multi-layer encoding to upstream SipSorcery support - same API, partial implementation today.
 - **ICE with STUN/TURN** - Full ICE candidate gathering, connectivity checks, and relay fallback
 - **SCTP** - Complete SCTP implementation for data channel transport
 - **WebTorrent-compatible signaling** - [`SpawnDev.RTC.Signaling`](Docs/signaling-overview.md) speaks the WebTorrent tracker wire protocol. Public trackers (`wss://tracker.openwebtorrent.com`) work out of the box; no server to host for the default case.
@@ -33,7 +33,7 @@ SpawnDev.RTC provides a unified WebRTC interface that works identically in Blazo
 | Platform | WebRTC Backend | Status |
 |----------|---------------|--------|
 | Blazor WebAssembly | Native browser RTCPeerConnection via SpawnDev.SpawnJS | Stable (1.1.6) |
-| .NET Desktop (Windows/Linux/macOS) | SipSorcery (bundled fork) | Stable (1.1.6) — full audio + video bridge, browser interop verified |
+| .NET Desktop (Windows/Linux/macOS) | SipSorcery (bundled fork) | Stable - full audio + video bridge, browser interop verified |
 
 ## Quick Start
 
@@ -294,15 +294,15 @@ For private deployments, run `SpawnDev.RTC.ServerApp` (see [Solution Structure](
 
 ## Documentation
 
-### Protocol Documentation — `Research/`
+### Protocol Documentation - `Research/`
 
 The most thorough public reference for the WebRTC + WebTorrent-tracker protocols as used by SpawnDev.RTC, written and maintained inside this repo. The W3C/IETF WebRTC specs cover the wire format; the WebTorrent tracker WebSocket protocol has no formal spec at all. Both are documented end-to-end here, with every observed behavior verified against real implementations (Chrome, Firefox, the JS `bittorrent-tracker` reference). Useful both internally and to anyone writing their own client.
 
 | # | Document | Description |
 |---|----------|-------------|
 | 00 | [Research/00-README.md](Research/00-README.md) | Index and source list |
-| 01 | [Research/01-tracker-signaling.md](Research/01-tracker-signaling.md) | WebSocket tracker wire protocol used as a generic WebRTC signaling channel — every message type, every field, every JS-reference behavior (announce, offer relay, answer relay, stopped/completed events, scrape, frame-by-frame parity) |
-| 02 | [Research/02-rtc-peer-connection.md](Research/02-rtc-peer-connection.md) | Cross-platform `RTCPeerConnection` — browser native vs SipSorcery fork, ICE/DTLS/SCTP layer-by-layer, observed browser-vs-desktop SDP differences |
+| 01 | [Research/01-tracker-signaling.md](Research/01-tracker-signaling.md) | WebSocket tracker wire protocol used as a generic WebRTC signaling channel - every message type, every field, every JS-reference behavior (announce, offer relay, answer relay, stopped/completed events, scrape, frame-by-frame parity) |
+| 02 | [Research/02-rtc-peer-connection.md](Research/02-rtc-peer-connection.md) | Cross-platform `RTCPeerConnection` - browser native vs SipSorcery fork, ICE/DTLS/SCTP layer-by-layer, observed browser-vs-desktop SDP differences |
 | 03 | [Research/03-data-channels.md](Research/03-data-channels.md) | DataChannel framing, BufferedAmount + threshold backpressure (with the production cause-12 saga), `WireDataChannel` adapter, max message size |
 | 04 | [Research/04-stun-turn.md](Research/04-stun-turn.md) | Embedded STUN/TURN server protocol (RFC 5389/5766/8489), long-term and ephemeral credentials, **tracker-gated TURN** (a SpawnDev extension), NAT port-range bounding |
 | 05 | [Research/05-room-key-and-peer-id.md](Research/05-room-key-and-peer-id.md) | The 20-byte RoomKey + PeerId conventions, generation patterns, identity binding (Ed25519), anti-impersonation, common pitfalls |
@@ -310,7 +310,7 @@ The most thorough public reference for the WebRTC + WebTorrent-tracker protocols
 
 The `D:\users\tj\Projects\SpawnDev.WebTorrent\tracker-debug\` directory ships parity harnesses (`verify-tracker-parity.mjs`, `verify-offer-flow.mjs`) that compare SpawnDev.RTC.Server's WebSocket tracker behavior to the JS reference frame-by-frame. Run before any change to `TrackerSignalingServer` or wire DTOs.
 
-The matching BitTorrent-side protocol docs (peer wire protocol, BEP extensions, DHT) live in [SpawnDev.WebTorrent's Research/](https://github.com/LostBeard/SpawnDev.WebTorrent/tree/master/SpawnDev.WebTorrent/Research) — RTC and WebTorrent split the protocol surface so neither doc set duplicates the other.
+The matching BitTorrent-side protocol docs (peer wire protocol, BEP extensions, DHT) live in [SpawnDev.WebTorrent's Research/](https://github.com/LostBeard/SpawnDev.WebTorrent/tree/master/SpawnDev.WebTorrent/Research) - RTC and WebTorrent split the protocol surface so neither doc set duplicates the other.
 
 ### Architecture and operations
 
