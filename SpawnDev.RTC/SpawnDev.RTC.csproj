@@ -4,8 +4,8 @@
 		<TargetFramework>net10.0</TargetFramework>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
-		<Version>2.5.15</Version>
-		<PackageReleaseNotes>v2.5.15: an announce still building offers when its room is left (stopped / Unsubscribe) is dropped instead of rejoining the room. Full history: CHANGELOG.md.</PackageReleaseNotes>
+		<Version>2.5.16</Version>
+		<PackageReleaseNotes>v2.5.16: security - Microsoft.AspNetCore.Components.Web 10.0.16 (CVE-2026-136568), SpawnDev.MultiMedia 2.6.2. Full history: CHANGELOG.md.</PackageReleaseNotes>
 		<GeneratePackageOnBuild>True</GeneratePackageOnBuild>
 		<GenerateDocumentationFile>true</GenerateDocumentationFile>
 		<EmbedAllSources>true</EmbedAllSources>
@@ -30,10 +30,10 @@
 	</PropertyGroup>
 
 	<ItemGroup>
-		<PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="10.0.2" />
-		<PackageReference Include="SpawnDev.SpawnJS" Version="3.0.7" />
+		<PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="10.0.16" />
+		<PackageReference Include="SpawnDev.SpawnJS" Version="3.0.14" />
 		<PackageReference Include="SpawnDev.SpawnJS.Cryptography" Version="2.1.2" />
-		<PackageReference Include="SpawnDev.MultiMedia" Version="2.5.0" />
+		<PackageReference Include="SpawnDev.MultiMedia" Version="2.6.2" />
 	</ItemGroup>
 
 	<ItemGroup>

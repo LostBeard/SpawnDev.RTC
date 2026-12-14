@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.5.16 (2026-12-13)
+
+SpawnDev.RTC.Server 2.5.16 ships alongside (no server change); still on SpawnDev.SIPSorcery 10.0.20.
+
+- Security: `Microsoft.AspNetCore.Components.Web` 10.0.2 -> 10.0.16. Through Components.Forms it brought
+  `Microsoft.Extensions.Validation` 10.0.2, which is affected by CVE-2026-136568 / GHSA-rqwp-67g9-2w53 (ASP.NET Core denial
+  of service, `>= 10.0.0 < 10.0.16`), so every consumer's restore warned NU1903. Every path now resolves 10.0.16.
+- `SpawnDev.MultiMedia` 2.5.0 -> 2.6.2 (also on Components.Web 10.0.16; the old one carried the same vulnerable path) and
+  `SpawnDev.SpawnJS` 3.0.7 -> 3.0.14 (the version MultiMedia 2.6.2 requires).
+- Demo: `Microsoft.AspNetCore.Components.WebAssembly` (+ DevServer) 10.0.2 -> 10.0.16.
+
 ## 2.5.15 (2026-12-09)
 
 SpawnDev.RTC.Server 2.5.15 ships alongside (no server change); still on SpawnDev.SIPSorcery 10.0.20.
