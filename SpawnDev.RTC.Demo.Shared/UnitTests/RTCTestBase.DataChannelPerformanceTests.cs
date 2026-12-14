@@ -109,6 +109,50 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
         }
 
         /// <summary>
+        /// Backpressure the way SpawnDev.WebTorrent applies it: a 64 KB threshold, and the sender waits ONLY on OnBufferedAmountLow (no
+        /// polling fallback) before sending more. 16 MB must move at 8 MB/s or better, and BufferedAmount must read 0 once drained.
+        /// On desktop the event used to be emulated by polling bufferedAmount every 20 ms, which held this pattern near 64 KB per poll
+        /// (WebTorrent measured 1.4-2.8 MB/s desktop to Chrome); the fork now raises it natively from the SCTP send loop (2026-12-14).
+        /// </summary>
+        [TestMethod(Timeout = 180_000)]
+        public async Task DataChannel_BufferedAmountLowBackpressure_64KB_KeepsThroughput()
+        {
+            var (a, b, chA, chB) = await OpenPerfChannelAsync();
+            try
+            {
+                const int total = 16 * 1024 * 1024, size = 16 * 1024, threshold = 64 * 1024;
+                long received = 0;
+                var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                chB.OnBinaryMessage += m => { if (Interlocked.Add(ref received, m.Length) >= total) done.TrySetResult(); };
+                chA.BufferedAmountLowThreshold = threshold;
+                var low = new SemaphoreSlim(0);
+                chA.OnBufferedAmountLow += () => low.Release();
+                var payload = new byte[size];
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                int eventWaitTimeouts = 0;
+                for (int sent = 0; sent < total; sent += size)
+                {
+                    // Event only: a missed or late event shows up as time, which is what this measures.
+                    while (chA.BufferedAmount > threshold)
+                        if (!await low.WaitAsync(5000)) { eventWaitTimeouts++; break; }
+                    chA.Send(payload);
+                }
+                if (await Task.WhenAny(done.Task, Task.Delay(120000)) != done.Task) throw new Exception($"only {received} of {total} bytes arrived in 120 s");
+                var mbps = total / 1e6 / sw.Elapsed.TotalSeconds;
+                var drainedUntil = DateTime.UtcNow.AddSeconds(5);
+                while (chA.BufferedAmount != 0 && DateTime.UtcNow < drainedUntil) await Task.Delay(20);
+                Console.WriteLine($"64 KB backpressure: {mbps:F1} MB/s, event-wait timeouts {eventWaitTimeouts}, BufferedAmount after drain {chA.BufferedAmount}");
+                if (eventWaitTimeouts > 0) throw new Exception($"OnBufferedAmountLow did not fire {eventWaitTimeouts} time(s) while the buffer was above the threshold");
+                if (chA.BufferedAmount != 0) throw new Exception($"BufferedAmount reads {chA.BufferedAmount} after everything was delivered");
+                if (mbps < 8.0) throw new Exception($"64 KB event-driven backpressure moved {mbps:F2} MB/s, under 8 MB/s");
+            }
+            finally
+            {
+                a.Close(); b.Close(); a.Dispose(); b.Dispose();
+            }
+        }
+
+        /// <summary>
         /// Bulk throughput at DEFAULT settings (no SCTP tuning): 8 MB in 64 KB messages, at least 2 MB/s. Before the DTLS and congestion
         /// window fixes the desktop sender moved ~0.23 MB/s.
         /// </summary>

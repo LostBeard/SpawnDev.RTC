@@ -4,8 +4,8 @@
 		<TargetFramework>net10.0</TargetFramework>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
-		<Version>2.5.17</Version>
-		<PackageReleaseNotes>v2.5.17: IRTCPeerConnection.GetSelectedRouteAsync (direct or relayed through TURN), TrackerSignalingClient.PrepareTurnAsync, RTCPeerConnectionConfig.WithTurn. Full history: CHANGELOG.md.</PackageReleaseNotes>
+		<Version>2.5.18</Version>
+		<PackageReleaseNotes>v2.5.18: on SpawnDev.SIPSorcery 10.0.21 - desktop OnBufferedAmountLow is native (was polled every 20 ms), 6-8x faster backpressured sends. Full history: CHANGELOG.md.</PackageReleaseNotes>
 		<GeneratePackageOnBuild>True</GeneratePackageOnBuild>
 		<GenerateDocumentationFile>true</GenerateDocumentationFile>
 		<EmbedAllSources>true</EmbedAllSources>

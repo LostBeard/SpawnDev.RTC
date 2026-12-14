@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.5.18 (2026-12-14)
+
+SpawnDev.RTC.Server 2.5.18 ships alongside (no server change). On SpawnDev.SIPSorcery 10.0.21.
+
+- Fix (performance): **desktop `OnBufferedAmountLow` was emulated by polling `bufferedAmount` every 20 ms.** A sender that waits on
+  it (SpawnDev.WebTorrent's `RtcPeer.Send`, 64 KB threshold) sat up to a poll interval with an empty SCTP queue: a desktop seeder
+  moved 1.4-2.8 MB/s to Chrome on one machine. The fork now raises `onbufferedamountlow` from the SCTP send loop and
+  `DesktopRTCDataChannel` subscribes to it: 17.5-23.1 MB/s on the same 128 MB transfer. `bufferedAmount` is O(1) (a running count;
+  it was a LINQ sum over the send queue). Test `DataChannel_BufferedAmountLowBackpressure_64KB_KeepsThroughput` (16 MB at a 64 KB
+  threshold, event only, at least 8 MB/s, `BufferedAmount` 0 once drained); red-checked against the poller (did not finish in 2 min).
+
 ## 2.5.17 (2026-12-14)
 
 SpawnDev.RTC.Server 2.5.17 ships alongside (no server change).
