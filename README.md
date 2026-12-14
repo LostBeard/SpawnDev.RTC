@@ -354,7 +354,15 @@ The matching BitTorrent-side protocol docs (peer wire protocol, BEP extensions, 
 
 The first runs found real bugs. On BrowserStack's Apple Silicon Macs (WebGPU and WebGL on Metal), it showed [SpawnDev.ILGPU](https://github.com/LostBeard/SpawnDev.ILGPU#tested-with-browserstack) problems that none of our machines could: WebGPU kernels with `Half` arithmetic did not compile on Metal, and Metal's shader compiler regroups float arithmetic in a way that costs accuracy. PlaywrightMultiTest in SpawnDev.ILGPU can now run any browser lane on a BrowserStack browser (`PMT_REMOTE=browserstack`).
 
-For SpawnDev.RTC, the next step is peers. BrowserStack's browsers are not on our network, so up to five at a time can act as real remote peers for RTC, WebTorrent, Swarm and Hive tests. NAT traversal and STUN/TURN then cross the public internet instead of a LAN.
+For SpawnDev.RTC, BrowserStack's browsers are real remote peers: they are not on our network, so NAT traversal and STUN/TURN cross the public internet instead of a LAN. [Tools/BrowserStackP2PProbe.cs](Tools/BrowserStackP2PProbe.cs) opens the public [chat room demo](https://lostbeard.github.io/SpawnDev.RTC/chat) in a local Chrome and in BrowserStack browsers, all in one room signalled by hub.spawndev.com, and reports how each pair connected. The first run (2026-12-14, RTC 2.5.17):
+
+| Pair | Route |
+|---|---|
+| our LAN - BrowserStack macOS (Chrome 159) | direct, srflx - srflx (STUN) |
+| our LAN - BrowserStack Windows 11 (Chrome 159) | direct, srflx - srflx (STUN) |
+| BrowserStack macOS - BrowserStack Windows 11 | relayed through the hub's TURN server |
+
+The two BrowserStack machines could not reach each other directly, and the tracker-issued TURN credentials (`PrepareTurnAsync` + `WithTurn`) carried them; `GetSelectedRouteAsync` is what tells the cases apart.
 
 Thank you, BrowserStack.
 
