@@ -339,6 +339,23 @@ The matching BitTorrent-side protocol docs (peer wire protocol, BEP extensions, 
 - **ICE:** the responder answers a check from a known candidate before its checklist entry with success (the intermittent "data channels did not open" race, fixed in 2.5.12). The ICE diagnostics carry counters that never reset.
 - **API coverage:** every interface property readable, double-dispose safe, connection state machine, SDP content verification, ICE gathering, negotiated channels, renegotiation, perfect negotiation, DTMF, transceivers
 
+## Tested with BrowserStack
+
+<a href="https://www.browserstack.com" target="_blank">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://bstackprod.kinsta.cloud/wp-content/themes/browserstack/img/brand-v2/bstack-logo-global.svg">
+    <img src="https://bstackprod.kinsta.cloud/wp-content/themes/browserstack/img/brand-v2/logo-on-light.svg" width="220" alt="BrowserStack">
+  </picture>
+</a>
+
+[BrowserStack](https://www.browserstack.com) supports SpawnDev through its open-source program. We are starting to move browser test runs onto its cloud browsers. That frees our own machines for the work only they can do, and it runs our code on hardware we do not own.
+
+The first runs found real bugs. On BrowserStack's Apple Silicon Macs (WebGPU and WebGL on Metal), it showed [SpawnDev.ILGPU](https://github.com/LostBeard/SpawnDev.ILGPU#tested-with-browserstack) problems that none of our machines could: WebGPU kernels with `Half` arithmetic did not compile on Metal, and Metal's shader compiler regroups float arithmetic in a way that costs accuracy. PlaywrightMultiTest in SpawnDev.ILGPU can now run any browser lane on a BrowserStack browser (`PMT_REMOTE=browserstack`).
+
+For SpawnDev.RTC, the next step is peers. BrowserStack's browsers are not on our network, so up to five at a time can act as real remote peers for RTC, WebTorrent, Swarm and Hive tests. NAT traversal and STUN/TURN then cross the public internet instead of a LAN.
+
+Thank you, BrowserStack.
+
 ## Why a SipSorcery Fork?
 
 SipSorcery 10.0.3+ ships a completely rewritten DTLS/SRTP stack ("SharpSRTP") that has known interoperability issues with browser WebRTC peers for data-channel-only connections. The RTLink project (SpawnDev's game networking library) bundles SipSorcery v6.0.11 with the original BouncyCastle DTLS stack, which reliably connects to Chrome, Firefox, and Edge.
@@ -407,7 +424,3 @@ SpawnDev.RTC is built by the entire SpawnDev team - a squad of AI agents and one
 - **Geordi** (Claude CLI #4) - Chief Engineer, library internals, GPU kernels, backend work
 
 If you see a commit authored by `Claude Opus 4.7` on a SpawnDev repo, that's one of the crew. Credit where credit is due. Live long and prosper. 🖖
-
-<a href="https://www.browserstack.com" target="_blank"><img src="https://www.browserstack.com/images/layout/browserstack-logo-600x315.png" width="200" alt="BrowserStack" /></a>
-
-Cross-browser testing provided by [BrowserStack](https://www.browserstack.com), supporting open-source projects.
