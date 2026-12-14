@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.5.17 (2026-12-14)
+
+SpawnDev.RTC.Server 2.5.17 ships alongside (no server change).
+
+- Added: **`IRTCPeerConnection.GetSelectedRouteAsync()`** returns the ICE candidate pair in use as an `RTCSelectedRoute`
+  (local and remote candidate type, protocol, addresses), or null before one is selected. `IsRelayed` says whether the data goes
+  through a TURN server. Browser: the transport's selected candidate pair stats (Firefox: the pair's `selected` flag). Desktop:
+  the fork's nominated pair, since SipSorcery's stats have no candidate pairs.
+- Added: **`TrackerSignalingClient.PrepareTurnAsync(room)`**: announce without asking for offers, then request TURN credentials
+  that stay fresh, in the order a tracker-gated TURN server needs. Returns null (with a warning) when the tracker issues none.
+- Added: **`RTCPeerConnectionConfig.WithTurn(credentials)`**: a copy with the tracker's TURN server added, the original unchanged
+  (for `RtcPeerConnectionRoomHandler.ConfigProvider`). Same behaviour as SpawnDev.Swarm's `TrackerTurn`, now in RTC for everyone.
+- Tests: `Route_LocalPair_IsDirect_AndNullBeforeConnecting`, `Route_HubTurn_RelayOnlyPair_IsRelayed` (live hub TURN, browser and
+  desktop).
+- Demo chat room: the hub tracker by default, with its TURN relay; each peer shows whether it is connected directly or relayed.
+  Fixed: the local and remote video and the chat scroll looked up elements whose ids were never bound (`id="_localVideoRef"`
+  instead of `id="@_localVideoRef"`), so the camera never showed.
+
 ## 2.5.16 (2026-12-13)
 
 SpawnDev.RTC.Server 2.5.16 ships alongside (no server change); still on SpawnDev.SIPSorcery 10.0.20.

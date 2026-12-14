@@ -14,6 +14,20 @@ namespace SpawnDev.RTC
         /// </summary>
         public RTCPeerConnectionConfig Clone() => (RTCPeerConnectionConfig)MemberwiseClone();
 
+        /// <summary>
+        /// A copy of this config with a TURN server added for the given tracker-issued credentials
+        /// (<see cref="Signaling.TrackerSignalingClient.TurnCredentials"/>), or this config itself when there are none.
+        /// The original is never changed, so one base config can serve every connection while the credentials refresh.
+        /// </summary>
+        public RTCPeerConnectionConfig WithTurn(Signaling.TrackerTurnCredentials? credentials)
+        {
+            if (credentials is not { Urls.Count: > 0 }) return this;
+            var config = Clone();
+            var turn = new RTCIceServerConfig { Urls = credentials.Urls.ToArray(), Username = credentials.Username, Credential = credentials.Credential };
+            config.IceServers = (IceServers ?? Array.Empty<RTCIceServerConfig>()).Append(turn).ToArray();
+            return config;
+        }
+
         [JsonPropertyName("iceServers")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public RTCIceServerConfig[]? IceServers { get; set; }

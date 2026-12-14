@@ -124,11 +124,18 @@ var tracker = app.UseRtcSignaling("/announce", new TrackerServerOptions
 Client:
 
 ```csharp
-await client.AnnounceAsync(room, new AnnounceOptions { Event = "started", NumWant = 0 });
-// The tracker answers only peers it has seen announce.
-var creds = await client.RequestTurnCredentialsAsync(keepFresh: true);
-// creds.Urls / Username / Credential / ExpiresAt; also client.TurnCredentials and the OnTurnCredentials event.
+// Announces (the tracker answers only peers it has seen announce), then requests credentials that stay fresh.
+// Null when the tracker issues none.
+var creds = await client.PrepareTurnAsync(room);
+handler.ConfigProvider = () => baseConfig.WithTurn(client.TurnCredentials);   // every new connection gets the current set
+await client.AnnounceAsync(room, new AnnounceOptions { NumWant = 5 });
+
+// Which way did a connection go?
+var route = await pc.GetSelectedRouteAsync();   // e.g. "relayed (relay - srflx, udp)"
 ```
+
+The lower-level calls are still there: `AnnounceAsync` then `RequestTurnCredentialsAsync(keepFresh: true)`; the credentials are
+also on `client.TurnCredentials` and the `OnTurnCredentials` event.
 
 - **`keepFresh: true`:**
   - The client re-requests at 3/4 of the lifetime.

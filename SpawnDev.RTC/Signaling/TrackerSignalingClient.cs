@@ -471,6 +471,25 @@ public sealed class TrackerSignalingClient : ISignalingClient
     }
 
     /// <summary>
+    /// The tracker-TURN start for a room, in the order a tracker-gated TURN server needs: announce <c>started</c> without asking
+    /// for offers (so the tracker knows this peer), then request TURN credentials that stay fresh. Returns them, or null when the
+    /// tracker issues none (a plain WebTorrent tracker) or does not answer in <paramref name="timeout"/>; connecting without TURN
+    /// then still works wherever the peers can reach each other. Afterwards announce with the <c>NumWant</c> you want and give
+    /// each connection <c>baseConfig.WithTurn(client.TurnCredentials)</c>, e.g. through
+    /// <see cref="RtcPeerConnectionRoomHandler.ConfigProvider"/>, so every new connection takes the current credentials.
+    /// </summary>
+    public async Task<TrackerTurnCredentials?> PrepareTurnAsync(RoomKey room, TimeSpan? timeout = null, CancellationToken ct = default)
+    {
+        await AnnounceAsync(room, new AnnounceOptions { Event = "started", NumWant = 0 }, ct).ConfigureAwait(false);
+        try { return await RequestTurnCredentialsAsync(keepFresh: true, timeout: timeout, ct: ct).ConfigureAwait(false); }
+        catch (Exception ex) when (ex is InvalidOperationException or TimeoutException)
+        {
+            OnWarning?.Invoke($"No TURN credentials from {AnnounceUrl}; connecting without TURN: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>
     /// Asks the tracker for TURN credentials over this client's own announce socket (<c>{"action":"turn_credentials"}</c>). The
     /// tracker issues them for this client's peer id only, and a tracker-gated TURN server accepts them only while this client is
     /// announced, so call it after <see cref="AnnounceAsync"/>. With <paramref name="keepFresh"/>, the client asks again at three

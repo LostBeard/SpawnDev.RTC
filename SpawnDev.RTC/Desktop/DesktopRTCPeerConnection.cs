@@ -521,6 +521,15 @@ namespace SpawnDev.RTC.Desktop
                 RTCCertificateFingerprint.FromSdpForm(remote.algorithm, remote.value)));
         }
 
+        public Task<RTCSelectedRoute?> GetSelectedRouteAsync()
+        {
+            // The fork's ICE channel knows the pair it nominated; SipSorcery's stats have no candidate pairs.
+            var pair = NativeConnection.GetRtpChannel()?.NominatedEntry;
+            if (pair?.LocalCandidate is not { } local || pair.RemoteCandidate is not { } remote) return Task.FromResult<RTCSelectedRoute?>(null);
+            return Task.FromResult<RTCSelectedRoute?>(new RTCSelectedRoute(
+                local.type.ToString(), remote.type.ToString(), local.protocol.ToString(), local.address, remote.address));
+        }
+
         public void Close() => NativeConnection.close();
 
         /// <summary>

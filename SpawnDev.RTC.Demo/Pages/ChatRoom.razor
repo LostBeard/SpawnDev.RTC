@@ -32,7 +32,7 @@
                     <label class="text-muted small">Tracker Server</label>
                     <input type="text" class="form-control form-control-sm" @bind="_trackerUrl"
                            style="background: #222; color: #eee; border-color: #444;" />
-                    <small class="text-muted">Uses WebTorrent tracker protocol - no server deployment needed</small>
+                    <small class="text-muted">Any WebTorrent tracker works. The default, hub.spawndev.com, also hands out TURN credentials, so peers behind strict NATs still connect (relayed).</small>
                 </div>
             </div>
         </div>
@@ -63,22 +63,22 @@
                 <div class="video-grid" id="video-grid">
                     <!-- Local video -->
                     <div class="video-tile">
-                        <video id="_localVideoRef" autoplay muted playsinline></video>
+                        <video id="@_localVideoRef" autoplay muted playsinline></video>
                         <div class="video-label">You</div>
                     </div>
                     <!-- Remote videos -->
                     @foreach (var peer in _peers.Values)
                     {
                         <div class="video-tile">
-                            <video id="peer.VideoRef" autoplay playsinline></video>
-                            <div class="video-label">@peer.PeerId[..6]</div>
+                            <video id="@peer.VideoRef" autoplay playsinline></video>
+                            <div class="video-label">@peer.PeerId[..6]@(peer.Route != null ? $" - {peer.Route}" : "")</div>
                         </div>
                     }
                 </div>
 
                 <!-- Chat panel -->
                 <div class="chat-panel">
-                    <div class="chat-messages" id="_chatMessagesRef">
+                    <div class="chat-messages" id="@_chatMessagesRef">
                         @foreach (var msg in _messages)
                         {
                             <div class="chat-msg @(msg.IsLocal ? "chat-msg-local" : "")">
@@ -249,7 +249,7 @@
     private string _chatMessagesRef = Guid.NewGuid().ToString();
     private string _roomInput = "";
     private string _chatInput = "";
-    private string _trackerUrl = "wss://tracker.openwebtorrent.com";
+    private string _trackerUrl = "wss://hub.spawndev.com:44365/announce";
     private bool _joined;
     private bool _micMuted;
     private bool _camMuted;
@@ -307,6 +307,7 @@
                 openChannels,
                 lastIncoming = _messages.Where(m => !m.IsLocal && m.Sender != "System" && m.Sender != "Error").Select(m => m.Text).LastOrDefault(),
                 incomingCount = _messages.Count(m => !m.IsLocal && m.Sender != "System" && m.Sender != "Error"),
+                routes = _peers.Values.Where(p => p.Route != null).Select(p => new { peer = p.PeerId.Length >= 8 ? p.PeerId[..8] : p.PeerId, route = p.Route, relayed = p.Relayed }).ToList(),
                 messages = _messages.Select(m => new { m.Sender, m.Text, m.IsLocal }).ToList()
             };
             JS.Set("chatRoomState", state);
@@ -368,6 +369,8 @@
 
             _roomKey = RoomKey.FromString(_roomInput);
             _handler = new RtcPeerConnectionRoomHandler(config);
+            // Each new connection takes the tracker's CURRENT TURN credentials (they refresh), on top of STUN.
+            _handler.ConfigProvider = () => config.WithTurn(_tracker?.TurnCredentials);
 
             _handler.OnPeerConnectionCreated = async (pc, peerId) =>
             {
@@ -445,6 +448,7 @@
                     AddMessage("System", $"Chat ready with {name}", false);
                     StateHasChanged();
                     PublishTestState();
+                    _ = ShowRouteAsync(peerId);
                     // Auto-send-after-connect (test harness) - fires once when the first channel opens
                     if (!_autoSent && !string.IsNullOrEmpty(AutoSend))
                     {
@@ -513,7 +517,12 @@
 
             _tracker.Subscribe(_roomKey, _handler);
             Console.WriteLine($"[ChatRoom] Subscribed to room, announcing started...");
-            await _tracker.AnnounceAsync(_roomKey, new AnnounceOptions { Event = "started", NumWant = 5 });
+            // Announce, then ask for TURN credentials (a tracker-gated TURN server only serves announced peers), then
+            // ask for peers. A tracker without TURN just means direct connections only.
+            var turn = await _tracker.PrepareTurnAsync(_roomKey, TimeSpan.FromSeconds(8));
+            AddMessage("System", turn != null ? "TURN relay available from the tracker." : "This tracker offers no TURN relay: direct connections only.", false);
+            StateHasChanged();
+            await _tracker.AnnounceAsync(_roomKey, new AnnounceOptions { NumWant = 5 });
             Console.WriteLine($"[ChatRoom] Announce complete");
             if (!string.IsNullOrEmpty(TestId))
             {
@@ -530,6 +539,27 @@
             {
                 PublishToHarness($"chatRoomError_{TestId}", ex.Message);
             }
+        }
+    }
+
+    // How the data to this peer travels: direct (host / srflx candidates) or relayed through TURN.
+    private async Task ShowRouteAsync(string peerId)
+    {
+        for (int i = 0; i < 50; i++)
+        {
+            if (!_peers.TryGetValue(peerId, out var peer) || peer.Connection == null) { await Task.Delay(200); continue; }
+            RTCSelectedRoute? route = null;
+            try { route = await peer.Connection.GetSelectedRouteAsync(); } catch { }
+            if (route != null)
+            {
+                peer.Route = route.ToString();
+                peer.Relayed = route.IsRelayed;
+                AddMessage("System", $"{(peerId.Length >= 8 ? peerId[..8] : peerId)}: {route}", false);
+                StateHasChanged();
+                PublishTestState();
+                return;
+            }
+            await Task.Delay(200);
         }
     }
 
@@ -644,8 +674,8 @@
         _ = InvokeAsync(async () =>
         {
             await Task.Delay(50);
-            using var el = JS.GetDocument()!.GetElementById<HTMLVideoElement>(_chatMessagesRef);
-            el.ScrollTop = el.ScrollHeight;
+            using var el = JS.GetDocument()!.GetElementById<HTMLElement>(_chatMessagesRef);
+            if (el != null) el.ScrollTop = el.ScrollHeight;
         });
     }
 
@@ -683,6 +713,8 @@
         public MediaStreamTrack? VideoTrack { get; set; }
         public MediaStream? RemoteStream { get; set; }
         public HTMLVideoElement? RemoteVideoEl { get; set; }
+        public string? Route { get; set; }
+        public bool Relayed { get; set; }
 
         public void Dispose()
         {

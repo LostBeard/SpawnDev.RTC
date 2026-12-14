@@ -448,6 +448,26 @@ namespace SpawnDev.RTC.Browser
             return _dtlsFingerprints;
         }
 
+        public async Task<RTCSelectedRoute?> GetSelectedRouteAsync()
+        {
+            using var report = await GetStats();
+            var entries = report.Entries();
+            static string? Str(RTCStatsEntry e, string key) => e.Values.TryGetValue(key, out var v) ? v as string : null;
+            static bool Flag(RTCStatsEntry e, string key) => e.Values.TryGetValue(key, out var v) && v is true;
+            // Chrome and Safari name the pair on the transport. Firefox has no selectedCandidatePairId and flags the
+            // pair itself ("selected"); a succeeded nominated pair is the last resort for anything else.
+            var pairId = entries.Where(e => e.Type == "transport").Select(e => Str(e, "selectedCandidatePairId")).FirstOrDefault(id => !string.IsNullOrEmpty(id));
+            var pair = (pairId != null ? entries.FirstOrDefault(e => e.Id == pairId) : null)
+                ?? entries.FirstOrDefault(e => e.Type == "candidate-pair" && Flag(e, "selected"))
+                ?? entries.FirstOrDefault(e => e.Type == "candidate-pair" && Flag(e, "nominated") && Str(e, "state") == "succeeded");
+            if (pair == null) return null;
+            var local = entries.FirstOrDefault(e => e.Id == Str(pair, "localCandidateId"));
+            var remote = entries.FirstOrDefault(e => e.Id == Str(pair, "remoteCandidateId"));
+            if (local == null || remote == null) return null;
+            return new RTCSelectedRoute(Str(local, "candidateType") ?? "unknown", Str(remote, "candidateType") ?? "unknown",
+                Str(local, "protocol"), Str(local, "address") ?? Str(local, "ip"), Str(remote, "address") ?? Str(remote, "ip"));
+        }
+
         private static RTCCertificateFingerprint? FindCertificate(RTCStatsEntry[] entries, string id)
         {
             foreach (var e in entries)

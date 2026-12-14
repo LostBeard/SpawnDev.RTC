@@ -85,6 +85,13 @@ namespace SpawnDev.RTC
         /// </summary>
         Task<RTCDtlsFingerprints?> GetDtlsFingerprintsAsync();
 
+        /// <summary>
+        /// The route the connection's data actually takes: the ICE candidate pair in use, or null while none is selected
+        /// (still connecting, or failed). <see cref="RTCSelectedRoute.IsRelayed"/> says whether it goes through a TURN
+        /// server. Desktop: the SipSorcery fork's nominated pair. Browser: the transport's selected candidate pair stats.
+        /// </summary>
+        Task<RTCSelectedRoute?> GetSelectedRouteAsync();
+
         // --- Lifecycle ---
         void Close();
 
