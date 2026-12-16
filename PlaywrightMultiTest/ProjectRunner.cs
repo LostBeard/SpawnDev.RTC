@@ -563,6 +563,15 @@ namespace PlaywrightMultiTest
             const int port = 5590;
             var baseUrl = $"http://localhost:{port}";
 
+            // A ServerApp left behind by a killed run would answer in place of this build, and nothing would fail.
+            using (var probe = new HttpClient())
+            {
+                bool answered = false;
+                try { using var r = await probe.GetAsync($"{baseUrl}/health"); answered = true; }
+                catch (HttpRequestException) { }
+                if (answered) throw new Exception($"Something already answers on {baseUrl} (a ServerApp left over from another run?). Stop it first: this test would run against it, not this build.");
+            }
+
             var proc = new System.Diagnostics.Process
             {
                 StartInfo = new System.Diagnostics.ProcessStartInfo("dotnet", "run -c Debug")
@@ -592,6 +601,7 @@ namespace PlaywrightMultiTest
                 string? healthJson = null;
                 for (int i = 0; i < 60; i++)
                 {
+                    if (proc.HasExited) throw new Exception($"ServerApp exited with code {proc.ExitCode} while starting");
                     try
                     {
                         var r = await http.GetAsync($"{baseUrl}/health");
