@@ -267,6 +267,36 @@ namespace SpawnDev.RTC.DemoConsole.UnitTests
             if (!condition) throw new Exception(failure);
         }
 
+        /// <summary>
+        /// A live peer between two announces is never cut off because someone else announces. hub.spawndev.com asked for an announce
+        /// every 120 s and evicted after a fixed 60 s: a seeder quiet for 71 s lost its socket the second a downloader joined, and
+        /// the downloader found nobody (2026-12-15).
+        /// </summary>
+        [TestMethod(Timeout = 120000)]
+        public async Task Tracker_QuietPeerWithinTheInterval_KeepsItsSocketAndGetsTheOffer()
+        {
+            foreach (var interval in new[] { 10, 30, 120, 600 })
+                if (new TrackerServerOptions { AnnounceIntervalSeconds = interval }.PeerTimeoutSeconds is var t && t < interval * 2)
+                    throw new Exception($"interval {interval} s gives a default peer timeout of {t} s: healthy peers are evicted between announces");
+
+            await using var host = await TrackerHost.StartAsync(intervalSeconds: 120, useDefaultPeerTimeout: true);
+            var hash = new string('q', 20);
+            using var seeder = await host.ConnectAsync();
+            await host.AnnounceAsync(seeder, hash, new string('s', 20), "started", 0);
+            await Task.Delay(TimeSpan.FromSeconds(65));   // past the old fixed 60 s, well within the 120 s interval
+
+            using var joiner = await host.ConnectAsync();
+            await TrackerHost.SendAsync(joiner, JsonSerializer.Serialize(new
+            {
+                action = "announce", info_hash = hash, peer_id = new string('j', 20), @event = "started", left = 1, numwant = 1,
+                offers = new[] { new { offer = new { type = "offer", sdp = "v=0" }, offer_id = new string('o', 20) } }
+            }));
+            using (var reply = await TrackerHost.ReceiveAsync(joiner))
+                CheckCounts(reply.RootElement, 1, 1, 1);
+            using var offer = await TrackerHost.ReceiveAsync(seeder);   // throws when the tracker closed the seeder's socket
+            Eq(new string('j', 20), offer.RootElement.GetProperty("peer_id").GetString(), "the seeder must receive the joiner's offer");
+        }
+
         private static void Eq<T>(T expected, T actual, string what)
         {
             if (!EqualityComparer<T>.Default.Equals(expected, actual))
@@ -293,15 +323,14 @@ namespace SpawnDev.RTC.DemoConsole.UnitTests
                 Endpoint = endpoint;
             }
 
-            public static async Task<TrackerHost> StartAsync(int intervalSeconds = 600)
+            public static async Task<TrackerHost> StartAsync(int intervalSeconds = 600, bool useDefaultPeerTimeout = false)
             {
                 var builder = WebApplication.CreateBuilder();
                 builder.WebHost.UseKestrel().UseUrls("http://127.0.0.1:0");
                 var app = builder.Build();
-                var server = new TrackerSignalingServer(new TrackerServerOptions
-                {
-                    AnnounceIntervalSeconds = intervalSeconds, PeerTimeoutSeconds = 120
-                });
+                var options = new TrackerServerOptions { AnnounceIntervalSeconds = intervalSeconds };
+                if (!useDefaultPeerTimeout) options.PeerTimeoutSeconds = 120;
+                var server = new TrackerSignalingServer(options);
                 app.UseWebSockets();
                 app.Map("/announce", server.HandleWebSocketAsync);
                 await app.StartAsync();

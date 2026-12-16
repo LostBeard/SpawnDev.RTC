@@ -363,6 +363,8 @@ public sealed class TrackerSignalingClient : ISignalingClient
 
             var wasReconnecting = Reconnecting;
             Reconnecting = false;
+            _retriesBeforeConnect = Retries;
+            _connectedAt = Environment.TickCount64;
             Retries = 0;
 
             OnConnected?.Invoke();
@@ -731,6 +733,8 @@ public sealed class TrackerSignalingClient : ISignalingClient
         if (_connected)
         {
             _connected = false;
+            // A tracker that accepts and drops at once must not be retried at the fast rate forever.
+            if (Environment.TickCount64 - _connectedAt < StableConnectionMs) Retries = _retriesBeforeConnect;
             if (_ready.Task.IsCompleted) _ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             OnDisconnected?.Invoke();
         }
@@ -738,14 +742,29 @@ public sealed class TrackerSignalingClient : ISignalingClient
     }
 
     // ========================
-    // RECONNECT (exponential backoff, matches JS exactly)
+    // RECONNECT
     // ========================
+    // The first two attempts are quick; from the third on, the JS bittorrent-tracker backoff (20 s doubling, plus up to 5 min of
+    // random spread). JS uses that from the first attempt, so one dropped socket hid a live peer from every newcomer for up to
+    // 5.5 minutes (2026-12-15: a seeder cut off by the tracker took 2.5 min to come back). The spread protects a tracker that
+    // is down or restarting; a few seconds of it is enough for the first tries.
+    private const int StableConnectionMs = 30_000;
+    private int _retriesBeforeConnect;
+    private long _connectedAt;
+
+    /// <summary>Delay before reconnect attempt <paramref name="attempt"/> (1 = first after a drop), in ms.</summary>
+    internal static int ReconnectDelayMs(int attempt) => attempt switch
+    {
+        <= 1 => 1_000 + RandomNumberGenerator.GetInt32(4_000),
+        2 => ReconnectMinimum + RandomNumberGenerator.GetInt32(ReconnectMinimum),
+        _ => RandomNumberGenerator.GetInt32(ReconnectVariance) + (int)Math.Min(Math.Pow(2, attempt - 2) * ReconnectMinimum, ReconnectMaximum),
+    };
+
     private void StartReconnectTimer()
     {
         Retries++;
         int ms = ReconnectDelayOverride is { } fixedDelay ? (int)fixedDelay.TotalMilliseconds :
-                 RandomNumberGenerator.GetInt32(ReconnectVariance) +
-                 Math.Min((int)Math.Pow(2, Retries) * ReconnectMinimum, ReconnectMaximum);
+                 ReconnectDelayMs(Retries);
 
         Reconnecting = true;
         _reconnectTimer?.Dispose();

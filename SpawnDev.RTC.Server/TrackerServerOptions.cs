@@ -23,10 +23,17 @@ public sealed class TrackerServerOptions
     /// with random per-connection peer-ids). Mirrors the JS bittorrent-tracker's miss-based eviction.
     /// <para>Only needs to exceed <see cref="AnnounceIntervalSeconds"/> by enough to tolerate announce
     /// jitter - a healthy peer re-announces every interval, so the margin just covers a late one.
-    /// Over-eviction is self-healing (a wrongly-evicted live peer re-announces and re-joins on its next
-    /// interval), so being aggressive is cheap. Default = 2x the interval.</para>
+    /// Default = 2x the interval, whatever the interval is set to. Never set it at or below the interval: eviction ABORTS the
+    /// peer's socket, so every healthy peer between two announces is cut off as soon as anyone else announces, and cannot be
+    /// found until it reconnects. Until 2.5.19 the default was a fixed 60, so a tracker with a 120 s interval (hub.spawndev.com)
+    /// did exactly that.</para>
     /// </summary>
-    public int PeerTimeoutSeconds { get; set; } = 60;
+    public int PeerTimeoutSeconds
+    {
+        get => _peerTimeoutSeconds ?? 2 * AnnounceIntervalSeconds;
+        set => _peerTimeoutSeconds = value;
+    }
+    private int? _peerTimeoutSeconds;
 
     /// <summary>
     /// Maximum number of peers returned per announce response. Clients request

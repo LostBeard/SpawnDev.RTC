@@ -1049,6 +1049,48 @@ namespace SpawnDev.RTC.DemoConsole.UnitTests
             }
         }
 
+        /// <summary>
+        /// A dropped tracker socket comes back within seconds: the first two attempts are quick, the long JS backoff (20 s doubling plus
+        /// up to 5 min of spread) starts at the third. Until it is back, no new peer can find this one.
+        /// </summary>
+        [TestMethod(Timeout = 90000)]
+        public async Task TrackerSignalingClient_DroppedSocket_ReconnectsWithinSeconds()
+        {
+            for (int i = 0; i < 200; i++)
+            {
+                var (first, second, third) = (SpawnDev.RTC.Signaling.TrackerSignalingClient.ReconnectDelayMs(1), SpawnDev.RTC.Signaling.TrackerSignalingClient.ReconnectDelayMs(2), SpawnDev.RTC.Signaling.TrackerSignalingClient.ReconnectDelayMs(3));
+                Expect(first is >= 1_000 and <= 5_000 && second is >= 10_000 and <= 20_000 && third is >= 20_000 and <= 320_000, $"reconnect delays {first} / {second} / {third} ms");
+                Expect(SpawnDev.RTC.Signaling.TrackerSignalingClient.ReconnectDelayMs(40) is >= 3_600_000 and <= 3_900_000, "the backoff must be capped at an hour (plus the spread)");
+            }
+
+            var httpPort = GetFreeTcpPort();
+            var app1 = BuildSignalingApp(httpPort, allowedOrigins: null, _ => { });
+            await app1.StartAsync();
+            var client = new SpawnDev.RTC.Signaling.TrackerSignalingClient($"ws://127.0.0.1:{httpPort}/announce", RandomNumberGenerator.GetBytes(20));
+            Microsoft.AspNetCore.Builder.WebApplication? app2 = null;
+            try
+            {
+                await client.AnnounceAsync(SpawnDev.RTC.Signaling.RoomKey.FromBytes(RandomNumberGenerator.GetBytes(20)), new SpawnDev.RTC.Signaling.AnnounceOptions { Event = "started", NumWant = 0 });
+                for (int i = 0; i < 200 && !client.IsConnected; i++) await Task.Delay(25);
+                Expect(client.IsConnected, "fixture: the client did not connect");
+                using (var stopCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(200))) { try { await app1.StopAsync(stopCts.Token); } catch (OperationCanceledException) { } }
+                await app1.DisposeAsync();
+                for (int i = 0; i < 200 && client.IsConnected; i++) await Task.Delay(25);
+                Expect(!client.IsConnected, "fixture: the client did not notice the drop");
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                app2 = BuildSignalingApp(httpPort, allowedOrigins: null, _ => { });
+                await app2.StartAsync();
+                while (!client.IsConnected && sw.Elapsed < TimeSpan.FromSeconds(30)) await Task.Delay(50);
+                Expect(client.IsConnected, "not reconnected 30 s after the tracker came back");   // two quick attempts fit: 5 s + 20 s
+                Console.WriteLine($"reconnected after {sw.Elapsed.TotalSeconds:0.0} s");
+            }
+            finally
+            {
+                await client.DisposeAsync();
+                if (app2 != null) { await app2.StopAsync(); await app2.DisposeAsync(); }
+            }
+        }
+
         private static void Expect(bool condition, string message) { if (!condition) throw new Exception(message); }
 
         /// <summary>Unauthenticated Allocate (401 challenge), then an authenticated one; returns the relayed address and the auth state.</summary>

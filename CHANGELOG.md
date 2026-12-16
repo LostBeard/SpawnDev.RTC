@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.5.19 (2026-12-16)
+
+SpawnDev.RTC.Server 2.5.19 ships alongside.
+
+- Fix (server): **a tracker with an announce interval over 60 s cut off its own live peers.** `TrackerServerOptions.PeerTimeoutSeconds`
+  was a fixed 60 (documented as "2x the interval"), and eviction aborts the peer's socket. hub.spawndev.com asks for an announce
+  every 120 s, so whenever anyone announced, every peer in that room quiet for over 60 s was dropped: a seeder lost its socket the
+  second a downloader joined, and the downloader found nobody. The default is now twice the interval, whatever it is. Test
+  `Tracker_QuietPeerWithinTheInterval_KeepsItsSocketAndGetsTheOffer`.
+- Fix (client): **a dropped tracker socket took 20 s to 5.5 min to come back** (the JS bittorrent-tracker backoff, from the first
+  attempt), and until then no new peer could find this one. The first attempt now comes after 1-5 s, the second after 10-20 s,
+  then the old backoff. A tracker that accepts and drops within 30 s does not reset the count. Test
+  `TrackerSignalingClient_DroppedSocket_ReconnectsWithinSeconds`.
+- PlaywrightMultiTest: a browser lane that does not start now fails the run (it reported Passed with no browser test in it).
+
 ## 2.5.18 (2026-12-14)
 
 SpawnDev.RTC.Server 2.5.18 ships alongside (no server change). On SpawnDev.SIPSorcery 10.0.21.

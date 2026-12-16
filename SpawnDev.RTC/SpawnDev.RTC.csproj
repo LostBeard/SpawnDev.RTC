@@ -4,8 +4,8 @@
 		<TargetFramework>net10.0</TargetFramework>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
-		<Version>2.5.18</Version>
-		<PackageReleaseNotes>v2.5.18: on SpawnDev.SIPSorcery 10.0.21 - desktop OnBufferedAmountLow is native (was polled every 20 ms), 6-8x faster backpressured sends. Full history: CHANGELOG.md.</PackageReleaseNotes>
+		<Version>2.5.19</Version>
+		<PackageReleaseNotes>v2.5.19: a dropped tracker socket reconnects in 1-5 s (was 20 s to 5.5 min). Full history: CHANGELOG.md.</PackageReleaseNotes>
 		<GeneratePackageOnBuild>True</GeneratePackageOnBuild>
 		<GenerateDocumentationFile>true</GenerateDocumentationFile>
 		<EmbedAllSources>true</EmbedAllSources>
