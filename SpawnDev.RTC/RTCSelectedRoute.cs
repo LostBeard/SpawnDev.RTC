@@ -11,7 +11,11 @@ namespace SpawnDev.RTC
     /// <param name="RemoteAddress">The remote candidate's address, when known.</param>
     public sealed record RTCSelectedRoute(string LocalType, string RemoteType, string? Protocol, string? LocalAddress, string? RemoteAddress)
     {
-        /// <summary>True when either end of the pair is a TURN relay: the data goes through a TURN server.</summary>
+        /// <summary>
+        /// True when either end of the pair is known to be a TURN relay: the data goes through a TURN server. False is THIS SIDE'S
+        /// VIEW only: a remote that sends through its relay can appear here as a plain "prflx" candidate, so compare both ends
+        /// before calling a connection direct. A "srflx" <see cref="LocalType"/> on both ends is direct.
+        /// </summary>
         public bool IsRelayed => LocalType == "relay" || RemoteType == "relay";
 
         /// <summary>"direct" or "relayed", with the pair, e.g. "direct (srflx - host, udp)".</summary>

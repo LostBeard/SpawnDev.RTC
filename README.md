@@ -360,9 +360,11 @@ For SpawnDev.RTC, BrowserStack's browsers are real remote peers: they are not on
 |---|---|
 | our LAN - BrowserStack macOS (Chrome 159) | direct, srflx - srflx (STUN) |
 | our LAN - BrowserStack Windows 11 (Chrome 159) | direct, srflx - srflx (STUN) |
-| BrowserStack macOS - BrowserStack Windows 11 | relayed through the hub's TURN server |
+| BrowserStack macOS - BrowserStack Windows 11 | relayed through the hub's TURN server (a later run: direct, srflx - srflx) |
 
-The two BrowserStack machines could not reach each other directly, and the tracker-issued TURN credentials (`PrepareTurnAsync` + `WithTurn`) carried them; `GetSelectedRouteAsync` is what tells the cases apart.
+Whether two BrowserStack machines can reach each other directly varies from run to run; when they cannot, the tracker-issued TURN credentials (`PrepareTurnAsync` + `WithTurn`) carry them, and `GetSelectedRouteAsync` is what tells the cases apart.
+
+Read the route from **both** ends. Only the side that uses the relay sees a `relay` candidate; the other side may see the relay as an ordinary `prflx` peer and report "direct". When the TURN server is on the same network as one of the peers (ours is), the relay even shows up there with a private address, so a private `RemoteAddress` for a peer that is not on your network means the data is relayed.
 
 Thank you, BrowserStack.
 
