@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.5.20 (2026-12-16)
+
+- Fix (desktop): **one lost packet from a browser could stall the connection for seconds to minutes** when the browser sends many
+  small messages, such as a torrent downloader's block requests. The desktop's SCTP receiver discarded nearly everything that came
+  after the lost packet. SpawnDev.SIPSorcery 10.0.22, see its changelog.
+- Test harness: the ServerApp smoke test refuses to run against a leftover ServerApp.
+
 ## 2.5.19 (2026-12-16)
 
 SpawnDev.RTC.Server 2.5.19 ships alongside.
