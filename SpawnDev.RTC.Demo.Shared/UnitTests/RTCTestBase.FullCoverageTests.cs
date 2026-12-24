@@ -85,7 +85,7 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
 
                 stream.Dispose();
             }
-            catch (Exception ex) when (ex.Message.Contains("NotAllowedError"))
+            catch (Exception ex) when (IsDomError(ex, "NotAllowedError"))
             {
                 throw new Exception($"SKIP: Camera/mic not available: {ex.Message}");
             }
@@ -115,7 +115,7 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
 
                 stream.Dispose();
             }
-            catch (Exception ex) when (ex.Message.Contains("NotAllowedError"))
+            catch (Exception ex) when (IsDomError(ex, "NotAllowedError"))
             {
                 throw new Exception($"SKIP: Mic not available: {ex.Message}");
             }
@@ -142,7 +142,7 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
 
                 stream.Dispose();
             }
-            catch (Exception ex) when (ex.Message.Contains("NotAllowedError"))
+            catch (Exception ex) when (IsDomError(ex, "NotAllowedError"))
             {
                 throw new Exception($"SKIP: Camera not available: {ex.Message}");
             }

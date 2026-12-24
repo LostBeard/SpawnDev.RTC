@@ -1,0 +1,13 @@
+<Project>
+	<!-- Browser apps only. SpawnDev.RTC uses the browser's own WebRTC there, behind OperatingSystem.IsBrowser(), which the trimmer knows to be true. The
+	     desktop implementation it carries (SIPSorcery, BouncyCastle and what they use, about 11 MB) is then unreachable, but the trimmer may only remove
+	     it from assemblies that say they can be trimmed, and these do not. A desktop or server app is not touched.
+	     SpawnDevRTCTrimDesktop=false in the app's project switches this off. -->
+	<PropertyGroup Condition="'$(RuntimeIdentifier)' == 'browser-wasm' and '$(SpawnDevRTCTrimDesktop)' != 'false'">
+		<!-- Two sample media files embedded in SIPSorcery (3.7 MB): the trimmer keeps embedded files unless it is told otherwise. -->
+		<_ExtraTrimmerArgs>$(_ExtraTrimmerArgs) --substitutions "$(MSBuildThisFileDirectory)SpawnDev.RTC.Substitutions.xml"</_ExtraTrimmerArgs>
+	</PropertyGroup>
+	<ItemGroup Condition="'$(RuntimeIdentifier)' == 'browser-wasm' and '$(SpawnDevRTCTrimDesktop)' != 'false'">
+		<TrimmableAssembly Include="SpawnDev.RTC;SIPSorcery;SIPSorceryMedia.Abstractions;BouncyCastle.Cryptography;Concentus;websocket-sharp;DnsClient" />
+	</ItemGroup>
+</Project>

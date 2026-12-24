@@ -483,9 +483,13 @@ namespace SpawnDev.RTC.Browser
 
         public void Close() => NativeConnection.Close();
 
+        // 🔴 Every handler disposes its event. An event keeps its target, this connection, and an undisposed one is held until .NET's garbage
+        // collector runs: a page that made 500 connections could not make another, although all of them were closed (Chrome's limit counts a
+        // closed connection until it is freed).
         private void HandleIceCandidate(RTCPeerConnectionEvent e)
         {
-            var jsCandidate = e.Candidate;
+            using var _ = e;
+            using var jsCandidate = e.Candidate;
             if (jsCandidate == null) return;
             OnIceCandidate?.Invoke(new RTCIceCandidateInit
             {
@@ -498,12 +502,14 @@ namespace SpawnDev.RTC.Browser
 
         private void HandleDataChannel(RTCDataChannelEvent e)
         {
+            using var _ = e;
             var channel = e.Channel;
             OnDataChannel?.Invoke(new BrowserRTCDataChannel(channel));
         }
 
         private void HandleConnectionStateChange(Event e)
         {
+            using var _ = e;
             // Update poller's last-observed value so it doesn't double-fire.
             // Single-threaded Blazor WASM means this assignment is atomic
             // relative to the poller's read.
@@ -513,16 +519,19 @@ namespace SpawnDev.RTC.Browser
 
         private void HandleIceConnectionStateChange(Event e)
         {
+            using var _ = e;
             OnIceConnectionStateChange?.Invoke(IceConnectionState);
         }
 
         private void HandleIceGatheringStateChange(Event e)
         {
+            using var _ = e;
             OnIceGatheringStateChange?.Invoke(IceGatheringState);
         }
 
         private void HandleTrack(RTCTrackEvent e)
         {
+            using var _ = e;
             OnTrack?.Invoke(new RTCTrackEventInit
             {
                 Track = new BrowserRTCMediaStreamTrack(e.Track),
@@ -533,11 +542,13 @@ namespace SpawnDev.RTC.Browser
 
         private void HandleSignalingStateChange(Event e)
         {
+            using var _ = e;
             OnSignalingStateChange?.Invoke(SignalingState);
         }
 
         private void HandleIceCandidateError(RTCPeerConnectionIceErrorEvent e)
         {
+            using var _ = e;
             OnIceCandidateError?.Invoke(new RTCIceCandidateError
             {
                 Address = e.Address,
@@ -550,6 +561,7 @@ namespace SpawnDev.RTC.Browser
 
         private void HandleNegotiationNeeded(Event e)
         {
+            using var _ = e;
             OnNegotiationNeeded?.Invoke();
         }
 

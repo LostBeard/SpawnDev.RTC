@@ -26,7 +26,7 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
 
                 stream.Dispose();
             }
-            catch (Exception ex) when (ex.Message.Contains("NotAllowedError"))
+            catch (Exception ex) when (IsDomError(ex, "NotAllowedError"))
             {
                 throw new Exception($"SKIP: Mic not available: {ex.Message}");
             }
@@ -51,7 +51,7 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
 
                 stream.Dispose();
             }
-            catch (Exception ex) when (ex.Message.Contains("NotAllowedError"))
+            catch (Exception ex) when (IsDomError(ex, "NotAllowedError"))
             {
                 throw new Exception($"SKIP: Mic not available: {ex.Message}");
             }
@@ -75,7 +75,7 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
 
                 stream.Dispose();
             }
-            catch (Exception ex) when (ex.Message.Contains("NotAllowedError"))
+            catch (Exception ex) when (IsDomError(ex, "NotAllowedError"))
             {
                 throw new Exception($"SKIP: Mic not available: {ex.Message}");
             }
@@ -101,7 +101,7 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
 
                 stream.Dispose();
             }
-            catch (Exception ex) when (ex.Message.Contains("NotAllowedError") || ex.Message.Contains("OverconstrainedError"))
+            catch (Exception ex) when (IsDomError(ex, "NotAllowedError") || IsDomError(ex, "OverconstrainedError"))
             {
                 throw new Exception($"SKIP: {ex.Message}");
             }
@@ -126,7 +126,7 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
 
                 stream.Dispose();
             }
-            catch (Exception ex) when (ex.Message.Contains("NotAllowedError"))
+            catch (Exception ex) when (IsDomError(ex, "NotAllowedError"))
             {
                 throw new Exception($"SKIP: Mic not available: {ex.Message}");
             }
@@ -152,7 +152,7 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
 
                 stream.Dispose();
             }
-            catch (Exception ex) when (ex.Message.Contains("NotAllowedError"))
+            catch (Exception ex) when (IsDomError(ex, "NotAllowedError"))
             {
                 throw new Exception($"SKIP: Mic not available: {ex.Message}");
             }

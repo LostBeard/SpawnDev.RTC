@@ -23,7 +23,7 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
                 {
                     stream = await RTCMediaDevices.GetUserMedia(new MediaStreamConstraints { Audio = true });
                 }
-                catch (Exception ex) when (ex.Message.Contains("NotAllowedError") || ex.Message.Contains("NotFoundError"))
+                catch (Exception ex) when (IsDomError(ex, "NotAllowedError") || IsDomError(ex, "NotFoundError"))
                 {
                     throw new UnsupportedTestException($"Mic / fake-device not available: {ex.Message}");
                 }

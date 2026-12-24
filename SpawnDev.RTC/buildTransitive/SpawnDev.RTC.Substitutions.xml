@@ -1,0 +1,6 @@
+<linker>
+	<assembly fullname="SIPSorcery">
+		<resource name="SIPSorcery.media.Macroform_-_Simplicity.raw" action="remove" />
+		<resource name="SIPSorcery.media.testpattern.i420" action="remove" />
+	</assembly>
+</linker>

@@ -32,4 +32,7 @@
 		<ProjectReference Include="..\SpawnDev.RTC.Demo.Shared\SpawnDev.RTC.Demo.Shared.csproj" />
 	</ItemGroup>
 
+	<!-- What a consumer of the package gets on its own: so the browser tests run on the trimmed library. -->
+	<Import Project="..\SpawnDev.RTC\buildTransitive\SpawnDev.RTC.targets" />
+
 </Project>

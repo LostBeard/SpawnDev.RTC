@@ -4,8 +4,8 @@
 		<TargetFramework>net10.0</TargetFramework>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
-		<Version>2.5.20</Version>
-		<PackageReleaseNotes>v2.5.20: on SpawnDev.SIPSorcery 10.0.22: one lost packet no longer stalls what a browser sends to a desktop peer. Full history: CHANGELOG.md.</PackageReleaseNotes>
+		<Version>2.5.21</Version>
+		<PackageReleaseNotes>v2.5.21: fixes a browser page that could not connect any more after 500 connections; a published browser app no longer carries the desktop implementation. Full history: CHANGELOG.md.</PackageReleaseNotes>
 		<GeneratePackageOnBuild>True</GeneratePackageOnBuild>
 		<GenerateDocumentationFile>true</GenerateDocumentationFile>
 		<EmbedAllSources>true</EmbedAllSources>
@@ -31,7 +31,7 @@
 
 	<ItemGroup>
 		<PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="10.0.16" />
-		<PackageReference Include="SpawnDev.SpawnJS" Version="3.0.14" />
+		<PackageReference Include="SpawnDev.SpawnJS" Version="3.0.22" />
 		<PackageReference Include="SpawnDev.SpawnJS.Cryptography" Version="2.1.2" />
 		<PackageReference Include="SpawnDev.MultiMedia" Version="2.6.2" />
 	</ItemGroup>
@@ -59,6 +59,8 @@
 		<None Include="Assets\icon-128.png" Pack="true" PackagePath="\" />
 		<None Include="..\LICENSE.txt" Pack="true" PackagePath="\" />
 		<None Include="..\README.md" Pack="true" PackagePath="\" />
+		<!-- Lets a trimmed browser app drop the desktop implementation. -->
+		<None Include="buildTransitive\*" Pack="true" PackagePath="buildTransitive\" />
 	</ItemGroup>
 
 	<ItemGroup>

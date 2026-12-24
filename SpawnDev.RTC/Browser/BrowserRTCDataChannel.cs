@@ -75,26 +75,31 @@ namespace SpawnDev.RTC.Browser
 
         private void HandleOpen(RTCDataChannelEvent e)
         {
+            using var _ = e;
             OnOpen?.Invoke();
         }
 
         private void HandleClose(Event e)
         {
+            using var _ = e;
             OnClose?.Invoke();
         }
 
         private void HandleClosing(Event e)
         {
+            using var _ = e;
             OnClosing?.Invoke();
         }
 
         private void HandleBufferedAmountLow(Event e)
         {
+            using var _ = e;
             OnBufferedAmountLow?.Invoke();
         }
 
         private void HandleMessage(MessageEvent e)
         {
+            using var _ = e;   // an undisposed event keeps the whole message until .NET's garbage collector runs
             var dataType = e.JSRef!.TypeOf("data");
             if (dataType == "string")
             {
@@ -129,6 +134,7 @@ namespace SpawnDev.RTC.Browser
 
         private void HandleError(RTCErrorEvent e)
         {
+            using var _ = e;
             // RTCErrorEvent wraps an RTCError in its .error property — the useful
             // diagnostics (message, errorDetail, sctpCauseCode, etc.) live THERE,
             // not on the event itself. Reading .message on the event always returns

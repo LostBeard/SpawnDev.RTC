@@ -75,9 +75,9 @@ namespace SpawnDev.RTC.Browser
             return new BrowserRTCMediaStreamTrack(NativeTrack.Clone());
         }
 
-        private void HandleEnded(Event e) => OnEnded?.Invoke();
-        private void HandleMute(Event e) => OnMute?.Invoke();
-        private void HandleUnmute(Event e) => OnUnmute?.Invoke();
+        private void HandleEnded(Event e) { using var _ = e; OnEnded?.Invoke(); }
+        private void HandleMute(Event e) { using var _ = e; OnMute?.Invoke(); }
+        private void HandleUnmute(Event e) { using var _ = e; OnUnmute?.Invoke(); }
 
         public void Dispose()
         {

@@ -1091,6 +1091,37 @@ namespace SpawnDev.RTC.DemoConsole.UnitTests
             }
         }
 
+        /// <summary>
+        /// A client disposed while its socket is still connecting stays disposed. The failed attempt used to start the reconnect timer, and
+        /// the client then came back to life with a connection nobody owned.
+        /// </summary>
+        [TestMethod(Timeout = 30000)]
+        public async Task TrackerSignalingClient_DisposedWhileConnecting_StaysDisposed()
+        {
+            var listener = new TcpListener(IPAddress.Loopback, 0);   // accepts, and never answers the upgrade
+            listener.Start();
+            try
+            {
+                var client = new SpawnDev.RTC.Signaling.TrackerSignalingClient($"ws://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}/announce", RandomNumberGenerator.GetBytes(20))
+                    { ReconnectDelayOverride = TimeSpan.FromMilliseconds(300) };
+                using var first = await listener.AcceptTcpClientAsync().WaitAsync(TimeSpan.FromSeconds(10));
+                Expect(!client.IsConnected, "fixture: connected without an answer");
+                var stream = first.GetStream();
+                var buffer = new byte[4096];
+                Expect(await stream.ReadAsync(buffer).AsTask().WaitAsync(TimeSpan.FromSeconds(10)) > 0, "fixture: no upgrade request");
+                await client.DisposeAsync();
+                int more = 1;
+                try { more = await stream.ReadAsync(buffer).AsTask().WaitAsync(TimeSpan.FromSeconds(3)); }
+                catch (IOException) { more = 0; }        // a reset ends it too
+                catch (TimeoutException) { }
+                Expect(more == 0, "the connect goes on after the client was disposed");
+                await Task.Delay(2000);
+                Expect(client.Destroyed, "the disposed client is alive again");
+                Expect(!listener.Pending(), "the disposed client connected again");
+            }
+            finally { listener.Stop(); }
+        }
+
         private static void Expect(bool condition, string message) { if (!condition) throw new Exception(message); }
 
         /// <summary>Unauthenticated Allocate (401 challenge), then an authenticated one; returns the relayed address and the auth state.</summary>

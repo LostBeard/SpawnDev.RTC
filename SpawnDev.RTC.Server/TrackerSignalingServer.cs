@@ -174,8 +174,10 @@ public sealed class TrackerSignalingServer
         }
         finally
         {
+            // Only this connection's entry: a peer that reconnected is registered under the same id with its new socket, and the end of
+            // the old one (often noticed much later) must not take it out of the room.
             foreach (var room in _rooms.Values)
-                room.Peers.TryRemove(peer.PeerId, out _);
+                room.Peers.TryRemove(new KeyValuePair<string, SignalingPeer>(peer.PeerId, peer));
             foreach (var kvp in _rooms.Where(r => r.Value.Peers.IsEmpty).ToArray())
                 _rooms.TryRemove(kvp.Key, out _);
         }
@@ -376,7 +378,7 @@ public sealed class TrackerSignalingServer
         // reflect post-stop state - matches JS reference (parity-harness scenario E).
         if (msg.Event == "stopped")
         {
-            room.Peers.TryRemove(peer.PeerId, out _);
+            room.Peers.TryRemove(new KeyValuePair<string, SignalingPeer>(peer.PeerId, peer));
             peer.RoomStates.TryRemove(room.RoomKey, out _);
         }
         else
@@ -500,7 +502,7 @@ public sealed class TrackerSignalingServer
         {
             var p = kvp.Value;
             if (p.LastAnnounce >= cutoff && p.WebSocket.State == WebSocketState.Open) continue;
-            if (room.Peers.TryRemove(kvp.Key, out _))
+            if (room.Peers.TryRemove(kvp))
             {
                 p.RoomStates.TryRemove(room.RoomKey, out _);
                 try { p.WebSocket.Abort(); } catch { /* already gone */ }

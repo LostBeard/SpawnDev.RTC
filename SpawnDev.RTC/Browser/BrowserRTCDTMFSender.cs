@@ -22,6 +22,6 @@ namespace SpawnDev.RTC.Browser
             NativeSender.InsertDTMF(tones, duration, interToneGap);
         }
 
-        private void HandleToneChange(SpawnDev.SpawnJS.JSObjects.Event e) => OnToneChange?.Invoke();
+        private void HandleToneChange(SpawnDev.SpawnJS.JSObjects.Event e) { using var _ = e; OnToneChange?.Invoke(); }
     }
 }

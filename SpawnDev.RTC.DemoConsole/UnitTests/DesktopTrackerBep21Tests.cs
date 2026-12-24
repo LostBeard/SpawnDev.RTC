@@ -297,6 +297,35 @@ namespace SpawnDev.RTC.DemoConsole.UnitTests
             Eq(new string('j', 20), offer.RootElement.GetProperty("peer_id").GetString(), "the seeder must receive the joiner's offer");
         }
 
+        /// <summary>
+        /// A peer that reconnected stays in its room when its old socket ends later. The old socket's end used to remove the peer by its id,
+        /// so the new registration went with it and nobody found the peer until its next announce.
+        /// </summary>
+        [TestMethod(Timeout = 30000)]
+        public async Task Tracker_OldSocketEndsAfterThePeerReconnected_PeerStays()
+        {
+            await using var host = await TrackerHost.StartAsync(intervalSeconds: 120, useDefaultPeerTimeout: true);
+            var hash = new string('r', 20);
+            var seederId = new string('s', 20);
+            using var oldSocket = await host.ConnectAsync();
+            await host.AnnounceAsync(oldSocket, hash, seederId, "started", 0);
+            using var newSocket = await host.ConnectAsync();
+            await host.AnnounceAsync(newSocket, hash, seederId, "started", 0);
+            await oldSocket.CloseAsync(System.Net.WebSockets.WebSocketCloseStatus.NormalClosure, "", CancellationToken.None);
+            await Task.Delay(500);   // the server cleans up right after its half of the close
+
+            using var joiner = await host.ConnectAsync();
+            await TrackerHost.SendAsync(joiner, JsonSerializer.Serialize(new
+            {
+                action = "announce", info_hash = hash, peer_id = new string('j', 20), @event = "started", left = 1, numwant = 1,
+                offers = new[] { new { offer = new { type = "offer", sdp = "v=0" }, offer_id = new string('o', 20) } }
+            }));
+            using (var reply = await TrackerHost.ReceiveAsync(joiner))
+                CheckCounts(reply.RootElement, 1, 1, 1);
+            using var offer = await TrackerHost.ReceiveAsync(newSocket);
+            Eq(new string('j', 20), offer.RootElement.GetProperty("peer_id").GetString(), "the reconnected seeder must receive the joiner's offer");
+        }
+
         private static void Eq<T>(T expected, T actual, string what)
         {
             if (!EqualityComparer<T>.Default.Equals(expected, actual))

@@ -204,7 +204,7 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
                 if (audioTracks.Length != 0) throw new Exception("Should not have audio tracks for video-only");
                 stream.Dispose();
             }
-            catch (Exception ex) when (ex.Message.Contains("NotAllowedError"))
+            catch (Exception ex) when (IsDomError(ex, "NotAllowedError"))
             {
                 throw new Exception($"SKIP: Camera not available: {ex.Message}");
             }

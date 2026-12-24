@@ -108,9 +108,8 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
             // RIDs after getParameters is rejected with DOM `InvalidModificationError`
             // ("Read-only field modified in setParameters()") - encodings[i].rid is
             // treated as a read-only field once the transceiver exists. The browser
-            // surfaces this through our SpawnJS wrapper as a plain `Exception`
-            // rather than a typed JSException (the message starts with the DOM
-            // error name). The point of this test is that the DTO shape survives
+            // surfaces this as SpawnJS's JSException, with the DOM error name in
+            // its Name. The point of this test is that the DTO shape survives
             // round-trip, not that real browser simulcast reconfig works - swallow
             // ANY exception on the browser path. Desktop stays narrow.
             try { await sender.SetParameters(parameters); }

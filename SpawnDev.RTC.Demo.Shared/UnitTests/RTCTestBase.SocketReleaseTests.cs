@@ -42,6 +42,38 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
         }
 
         /// <summary>
+        /// Browser: closed and disposed connections leave nothing behind in the page. Their events used to stay in SpawnJS's object table until
+        /// .NET's garbage collector ran, and an event keeps its connection: Chrome counts a closed connection until it is freed, so a page
+        /// that had made 500 of them could not connect any more (2026-12-24, SpawnDev.WebTorrent's full test run).
+        /// </summary>
+        [TestMethod(Timeout = 60_000)]
+        public async Task PeerConnection_Dispose_LeavesNothingHeldInThePage()
+        {
+            if (!OperatingSystem.IsBrowser()) return;
+            async Task OnePair()
+            {
+                var (a, b, chA, chB) = await OpenPerfChannelAsync();
+                var got = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                chB.OnBinaryMessage += _ => got.TrySetResult();
+                chA.Send(new byte[16]);
+                await got.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                chA.Dispose(); chB.Dispose(); a.Dispose(); b.Dispose();
+            }
+            using var table = SpawnDev.SpawnJS.SpawnJSRuntime.Instance.Get<SpawnDev.SpawnJS.SpawnJSObjectReference>("SpawnJSInterop.spawnJSObjects");
+            await OnePair();   // anything made once per page is there before the count
+            await Task.Delay(300);
+            var before = table.Keys().ToHashSet();
+            const int pairs = 10;
+            for (int i = 0; i < pairs; i++) await OnePair();
+            await Task.Delay(300);
+            var names = table.Keys().Where(k => !before.Contains(k))
+                .Select(k => { try { return table.Get<string?>($"{k}.constructor.name") ?? "?"; } catch { return "?"; } }).ToList();
+            var held = string.Join(", ", names.GroupBy(n => n).OrderByDescending(g => g.Count()).Select(g => $"{g.Count()} {g.Key}"));
+            Console.WriteLine($"held after {pairs} pairs: {names.Count} ({held})");
+            Must(!names.Any(n => n.Contains("Event") || n.StartsWith("RTC")), $"after {pairs} pairs of connections were disposed the page still holds {names.Count} objects: {held}");
+        }
+
+        /// <summary>
         /// Desktop: a connected pair's ICE diagnostics (for explaining a failed connection, SpawnDev.Swarm PLAN item 2a) name the
         /// connection's state, its host candidates, and at least one candidate pair that succeeded. (Whether the remote has sent its own
         /// check on that pair is reported but not required: the controlling side can succeed from its check's response first.)

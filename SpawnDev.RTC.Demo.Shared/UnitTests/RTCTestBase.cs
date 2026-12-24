@@ -10,6 +10,13 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
         }
 
         /// <summary>
+        /// Whether <paramref name="ex"/> is the DOM error <paramref name="name"/>. SpawnJS has the name in <c>JSException.Name</c> and, since 3.0.21,
+        /// never in the message; the desktop implementation puts it into the message.
+        /// </summary>
+        protected static bool IsDomError(Exception ex, string name) =>
+            (ex as SpawnDev.SpawnJS.JSObjects.JSException)?.Name == name || ex.Message.Contains(name);
+
+        /// <summary>
         /// Verify the test infrastructure is working.
         /// </summary>
         [TestMethod]

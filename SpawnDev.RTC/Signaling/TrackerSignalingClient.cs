@@ -350,14 +350,17 @@ public sealed class TrackerSignalingClient : ISignalingClient
     // ========================
     private async Task OpenSocketAsync()
     {
-        Destroyed = false;
+        if (Destroyed) return;
         try
         {
             if (VerboseLogging) Console.WriteLine($"[TrackerSignaling] Connecting to {AnnounceUrl}...");
             _ws = new ClientWebSocket();
             _configureSocket?.Invoke(_ws.Options);
             _readCts = new CancellationTokenSource();
-            await _ws.ConnectAsync(new Uri(AnnounceUrl), CancellationToken.None).ConfigureAwait(false);
+            var ws = _ws;
+            // The token, because disposing a desktop ClientWebSocket does not end a connect in progress.
+            await ws.ConnectAsync(new Uri(AnnounceUrl), _lifetimeCts.Token).ConfigureAwait(false);
+            if (Destroyed) { ws.Dispose(); return; }
             _connected = true;
             if (VerboseLogging) Console.WriteLine($"[TrackerSignaling] Connected to {AnnounceUrl}");
 
@@ -394,6 +397,7 @@ public sealed class TrackerSignalingClient : ISignalingClient
         }
         catch (Exception ex)
         {
+            if (Destroyed) return;   // disposed while connecting: that is what ended the attempt
             OnWarning?.Invoke($"WebSocket connect failed: {ex.Message}");
             StartReconnectTimer();
         }
@@ -762,6 +766,7 @@ public sealed class TrackerSignalingClient : ISignalingClient
 
     private void StartReconnectTimer()
     {
+        if (Destroyed) return;
         Retries++;
         int ms = ReconnectDelayOverride is { } fixedDelay ? (int)fixedDelay.TotalMilliseconds :
                  ReconnectDelayMs(Retries);

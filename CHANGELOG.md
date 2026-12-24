@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.5.21 (2026-12-24)
+
+SpawnDev.RTC.Server 2.5.21 ships alongside.
+
+- **A published Blazor WebAssembly app no longer carries the desktop implementation** (Worf). SIPSorcery, BouncyCastle and what they use were
+  kept whole by the trimmer although a browser never runs them, two sample media files in SIPSorcery included. The package now brings
+  the MSBuild settings that let the trimmer drop them; nothing to do in the app. Desktop and server apps are not touched.
+  `<SpawnDevRTCTrimDesktop>false</SpawnDevRTCTrimDesktop>` switches it off.
+- **Fix (browser): a page could not connect to anyone after it had made 500 connections, closed ones included.** The events of a
+  connection were never released, each kept its closed connection in memory until .NET's garbage collector happened to run, and Chrome
+  refuses the 501st with "Cannot create so many PeerConnections". A WebTorrent page makes five for every announce to every tracker.
+  Data channel messages were kept the same way.
+- Fix (client): a `TrackerSignalingClient` disposed while its socket was still connecting came back to life and stayed connected.
+  On desktop the connect itself went on, without a time limit.
+- Fix (server): a peer that had reconnected was taken out of its rooms when its old socket ended, and nobody found it until its next
+  announce (up to 2 minutes). Needs a new deploy of the tracker.
+- SpawnDev.SpawnJS 3.0.14 -> 3.0.22.
+
 ## 2.5.20 (2026-12-16)
 
 - Fix (desktop): **one lost packet from a browser could stall the connection for seconds to minutes** when the browser sends many
