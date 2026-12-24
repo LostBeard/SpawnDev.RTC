@@ -42,6 +42,26 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
         }
 
         /// <summary>
+        /// The published browser app is trimmed. This library's own classes must stay whole: an app may turn them into JSON, which reads their
+        /// properties by reflection, and the trimmer does not see that (the tracker messages went out empty that way, 2026-12-24). Looked up by
+        /// name, because the trimmer keeps what a typeof() names.
+        /// </summary>
+        [TestMethod]
+        public Task PublishedApp_KeepsTheLibrarysClassesWhole()
+        {
+            var types = typeof(RTCPeerConnectionFactory).Assembly.GetTypes().Where(t => !t.IsNested && (t.Namespace is "SpawnDev.RTC" or "SpawnDev.RTC.Signaling")).ToDictionary(t => t.Name);
+            var wrong = new List<string>();
+            foreach (var (name, properties) in new[] { ("TrackerAnnounceMessage", 10), ("TrackerAnswerMessage", 7), ("RTCIceCandidateInit", 4), ("RTCSessionDescriptionInit", 2), ("RTCIceServerConfig", 3),
+                ("RTCPeerConnectionConfig", 9), ("RTCMediaTrackSettings", 11) })   // these two lose properties in this app without SpawnDev.RTC.Keep.xml
+            {
+                int found = types.TryGetValue(name, out var t) ? t.GetProperties().Count(p => p.GetMethod != null && p.SetMethod != null) : -1;
+                if (found != properties) wrong.Add($"{name}: {found} of {properties} properties");
+            }
+            Must(wrong.Count == 0, $"missing in this build: {string.Join("; ", wrong)}");
+            return Task.CompletedTask;
+        }
+
+        /// <summary>
         /// Browser: closed and disposed connections leave nothing behind in the page. Their events used to stay in SpawnJS's object table until
         /// .NET's garbage collector ran, and an event keeps its connection: Chrome counts a closed connection until it is freed, so a page
         /// that had made 500 of them could not connect any more (2026-12-24, SpawnDev.WebTorrent's full test run).

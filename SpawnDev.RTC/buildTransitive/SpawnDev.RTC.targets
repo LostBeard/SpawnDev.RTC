@@ -8,6 +8,7 @@
 		<_ExtraTrimmerArgs>$(_ExtraTrimmerArgs) --substitutions "$(MSBuildThisFileDirectory)SpawnDev.RTC.Substitutions.xml"</_ExtraTrimmerArgs>
 	</PropertyGroup>
 	<ItemGroup Condition="'$(RuntimeIdentifier)' == 'browser-wasm' and '$(SpawnDevRTCTrimDesktop)' != 'false'">
+		<TrimmerRootDescriptor Include="$(MSBuildThisFileDirectory)SpawnDev.RTC.Keep.xml" />
 		<TrimmableAssembly Include="SpawnDev.RTC;SIPSorcery;SIPSorceryMedia.Abstractions;BouncyCastle.Cryptography;Concentus;websocket-sharp;DnsClient" />
 	</ItemGroup>
 </Project>

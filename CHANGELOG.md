@@ -6,7 +6,8 @@ SpawnDev.RTC.Server 2.5.21 ships alongside.
 
 - **A published Blazor WebAssembly app no longer carries the desktop implementation** (Worf). SIPSorcery, BouncyCastle and what they use were
   kept whole by the trimmer although a browser never runs them, two sample media files in SIPSorcery included. The package now brings
-  the MSBuild settings that let the trimmer drop them; nothing to do in the app. Desktop and server apps are not touched.
+  the MSBuild settings that let the trimmer drop them; nothing to do in the app. The library's own classes stay whole, and the tracker messages
+  no longer need reflection. Desktop and server apps are not touched.
   `<SpawnDevRTCTrimDesktop>false</SpawnDevRTCTrimDesktop>` switches it off.
 - **Fix (browser): a page could not connect to anyone after it had made 500 connections, closed ones included.** The events of a
   connection were never released, each kept its closed connection in memory until .NET's garbage collector happened to run, and Chrome

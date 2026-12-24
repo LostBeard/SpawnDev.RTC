@@ -299,7 +299,7 @@ public sealed class TrackerSignalingClient : ISignalingClient
     // ========================
     // OFFER GENERATION
     // ========================
-    private async Task<List<object>> BuildOffersAsync(
+    private async Task<List<TrackerOffer>> BuildOffersAsync(
         ISignalingRoomHandler handler, int count, RoomKey room, CancellationToken ct)
     {
         IReadOnlyList<SignalingOffer> offers;
@@ -310,10 +310,10 @@ public sealed class TrackerSignalingClient : ISignalingClient
         catch (Exception ex)
         {
             OnWarning?.Invoke($"Offer generation failed: {ex.Message}");
-            return new List<object>();
+            return new List<TrackerOffer>();
         }
 
-        var results = new List<object>(offers.Count);
+        var results = new List<TrackerOffer>(offers.Count);
         foreach (var offer in offers)
         {
             if (offer.OfferId is null || offer.OfferId.Length != 20)
@@ -336,10 +336,10 @@ public sealed class TrackerSignalingClient : ISignalingClient
 
             _pendingOffers[offerIdHex] = (room, timer);
 
-            results.Add(new
+            results.Add(new TrackerOffer
             {
-                offer = new { type = "offer", sdp = offer.OfferSdp },
-                offer_id = ToBinaryString(offer.OfferId),
+                Offer = new TrackerSdp { Type = "offer", Sdp = offer.OfferSdp },
+                OfferId = ToBinaryString(offer.OfferId),
             });
         }
         return results;
@@ -555,12 +555,6 @@ public sealed class TrackerSignalingClient : ISignalingClient
         }
     }
 
-    private sealed class TurnCredentialsRequest
-    {
-        [System.Text.Json.Serialization.JsonPropertyName("action")]
-        public string Action { get; set; } = "turn_credentials";
-    }
-
     private void OnTurnCredentialsResponse(JsonElement data)
     {
         TaskCompletionSource<TrackerTurnCredentials>? pending;
@@ -691,7 +685,7 @@ public sealed class TrackerSignalingClient : ISignalingClient
                 InfoHash = responseInfoHash,
                 PeerId = _peerIdBinary,
                 ToPeerId = remotePeerBinary,
-                Answer = new { type = "answer", sdp = answerSdp },
+                Answer = new TrackerSdp { Type = "answer", Sdp = answerSdp },
                 OfferId = offerIdBinary,
                 TrackerId = _trackerId,
             };

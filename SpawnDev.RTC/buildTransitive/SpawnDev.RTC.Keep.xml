@@ -1,0 +1,9 @@
+<linker>
+	<!-- SpawnDev.RTC's own classes stay whole: an app may turn them into JSON (offers, candidates), and the trimmer does not see that. Left to it is
+	     the Desktop namespace, and with it the desktop libraries. -->
+	<assembly fullname="SpawnDev.RTC">
+		<namespace fullname="SpawnDev.RTC" />
+		<namespace fullname="SpawnDev.RTC.Signaling" />
+		<namespace fullname="SpawnDev.RTC.Browser" />
+	</assembly>
+</linker>

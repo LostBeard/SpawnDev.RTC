@@ -16,18 +16,20 @@ internal static class BinaryJsonSerializer
     // (which disables reflection-based metadata by default) and AOT/trimmed publishes. Without
     // this the announce throws InvalidOperationException "Reflection-based serialization has
     // been disabled for this application." as soon as the first tracker announce fires.
+    // This library's own messages come from TrackerJsonContext (generated, safe to trim); reflection is for the types of others, such as
+    // SpawnDev.RTC.Server's.
     private static readonly JsonSerializerOptions _baseOpts = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
         DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
         Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-        TypeInfoResolver = new DefaultJsonTypeInfoResolver(),
+        TypeInfoResolver = JsonTypeInfoResolver.Combine(TrackerJsonContext.Default, new DefaultJsonTypeInfoResolver()),
     };
 
     public static string Serialize(object value, JsonSerializerOptions? baseOptions = null)
     {
         var opts = baseOptions ?? _baseOpts;
-        var json = JsonSerializer.Serialize(value, opts);
+        var json = JsonSerializer.Serialize(value, opts.GetTypeInfo(value.GetType()));
 
         var sb = new StringBuilder(json.Length);
         for (int i = 0; i < json.Length; i++)

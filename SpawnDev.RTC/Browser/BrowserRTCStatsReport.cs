@@ -71,12 +71,9 @@ namespace SpawnDev.RTC.Browser
                 var json = jsonNs!.JSRef!.Call<RTCStats, string>("stringify", stat);
                 if (!string.IsNullOrEmpty(json) && json != "null")
                 {
-                    var parsed = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json);
-                    if (parsed != null)
-                    {
-                        foreach (var kvp in parsed)
-                            entry.Values[kvp.Key] = ToClr(kvp.Value);
-                    }
+                    using var parsed = JsonDocument.Parse(json);
+                    foreach (var property in parsed.RootElement.EnumerateObject())
+                        entry.Values[property.Name] = ToClr(property.Value);
                 }
             }
             catch
