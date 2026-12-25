@@ -4,7 +4,7 @@
 		<TargetFramework>net10.0</TargetFramework>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
-		<Version>2.5.23-local.1</Version>
+		<Version>2.5.23</Version>
 		<PackageReleaseNotes>v2.5.23: an app that stays in a room for hours no longer collects WebRTC connections for offers that nobody answered; the room handler says which connection a data channel belongs to. Full history: CHANGELOG.md.</PackageReleaseNotes>
 		<GeneratePackageOnBuild>True</GeneratePackageOnBuild>
 		<GenerateDocumentationFile>true</GenerateDocumentationFile>

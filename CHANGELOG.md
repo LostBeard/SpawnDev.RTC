@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.5.23 (not released)
+## 2.5.23 (2026-12-25)
 
 - **`RtcPeerConnectionRoomHandler` closes the connections of offers that nobody answers**, after `OfferLifetime` (50 s, as long as the tracker client
   accepts an answer). They stayed open until the handler was disposed, up to five with every announce, so an app that stays in a room for hours
