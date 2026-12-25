@@ -26,8 +26,8 @@ public class RtcPeerConnectionRoomHandler : ISignalingRoomHandler, IDisposable
 {
     private readonly RTCPeerConnectionConfig? _config;
 
-    // offer-id (20 raw bytes, hex-keyed) → (pc, local dc)
-    private readonly ConcurrentDictionary<string, (IRTCPeerConnection pc, IRTCDataChannel? dc)> _pendingOffers = new();
+    // offer-id (20 raw bytes, hex-keyed) → (pc, local dc, the timer that ends the wait for an answer)
+    private readonly ConcurrentDictionary<string, (IRTCPeerConnection pc, IRTCDataChannel? dc, Timer expiry)> _pendingOffers = new();
 
     // remote peer id (hex) → the connection currently serving that peer
     private readonly ConcurrentDictionary<string, PeerEntry> _peers = new();
@@ -61,6 +61,13 @@ public class RtcPeerConnectionRoomHandler : ISignalingRoomHandler, IDisposable
     /// </summary>
     public Func<RTCPeerConnectionConfig?>? ConfigProvider { get; set; }
 
+    /// <summary>
+    /// How long an offer waits for its answer; then its connection is closed. Every announce makes new offers, and most of them are never answered:
+    /// kept until <see cref="Dispose"/> (up to 2.5.22), they added up to hundreds of open connections within hours, and a browser page may have only
+    /// about 500. Default: the 50 s after which <see cref="TrackerSignalingClient"/> does not accept the answer either.
+    /// </summary>
+    public TimeSpan OfferLifetime { get; set; } = TimeSpan.FromMilliseconds(TrackerSignalingClient.OfferTimeout);
+
     private RTCPeerConnectionConfig? CurrentConfig() => ConfigProvider?.Invoke() ?? _config;
 
     /// <summary>
@@ -76,6 +83,19 @@ public class RtcPeerConnectionRoomHandler : ISignalingRoomHandler, IDisposable
 
     /// <summary>Raised for each data channel opened on a peer connection in this room (local or remote).</summary>
     public event Action<IRTCDataChannel, string>? OnDataChannel;
+
+    /// <summary>
+    /// The same as <see cref="OnDataChannel"/>, with the connection the channel belongs to. When the offers of two peers cross, a peer has two
+    /// connections for a moment, and its id alone does not say which of them the channel came with. Use this one if you keep a state for each peer.
+    /// </summary>
+    public event Action<IRTCPeerConnection, IRTCDataChannel, string>? OnPeerDataChannel;
+
+    /// <summary>
+    /// Raised when this handler has closed a connection that serves no peer: its offer was not answered within <see cref="OfferLifetime"/>, the peer
+    /// has another connection already, or an offer or answer could not be used. Forget what you keep for it: it is disposed after this event. Not
+    /// raised by <see cref="Dispose"/>.
+    /// </summary>
+    public event Action<IRTCPeerConnection>? OnPeerConnectionDropped;
 
     /// <summary>Raised when a peer's connection state drops to <c>disconnected</c>, <c>failed</c>, or <c>closed</c>.</summary>
     public event Action<string>? OnPeerDisconnected;
@@ -103,25 +123,36 @@ public class RtcPeerConnectionRoomHandler : ISignalingRoomHandler, IDisposable
             ct.ThrowIfCancellationRequested();
 
             var pc = RTCPeerConnectionFactory.Create(CurrentConfig());
-            var dc = pc.CreateDataChannel(DataChannelLabel);
+            try
+            {
+                var dc = pc.CreateDataChannel(DataChannelLabel);
 
-            if (OnPeerConnectionCreated != null)
-                await OnPeerConnectionCreated(pc, string.Empty).ConfigureAwait(false);
+                if (OnPeerConnectionCreated != null)
+                    await OnPeerConnectionCreated(pc, string.Empty).ConfigureAwait(false);
 
-            var offer = await pc.CreateOffer().ConfigureAwait(false);
-            await pc.SetLocalDescription(offer).ConfigureAwait(false);
+                var offer = await pc.CreateOffer().ConfigureAwait(false);
+                await pc.SetLocalDescription(offer).ConfigureAwait(false);
 
-            // The WebTorrent tracker protocol does not support trickle-ICE - the full SDP
-            // (with candidates) must be in the announce payload. On Browser and most Desktop
-            // stacks, CreateOffer returns before ICE gathering completes, so we must wait.
-            var fullSdp = await WaitForIceGatheringCompleteAsync(pc, offer.Sdp ?? "", ct).ConfigureAwait(false);
+                // The WebTorrent tracker protocol does not support trickle-ICE - the full SDP
+                // (with candidates) must be in the announce payload. On Browser and most Desktop
+                // stacks, CreateOffer returns before ICE gathering completes, so we must wait.
+                var fullSdp = await WaitForIceGatheringCompleteAsync(pc, offer.Sdp ?? "", ct).ConfigureAwait(false);
 
-            var offerIdBytes = new byte[20];
-            RandomNumberGenerator.Fill(offerIdBytes);
-            var offerIdHex = Convert.ToHexString(offerIdBytes).ToLowerInvariant();
+                var offerIdBytes = new byte[20];
+                RandomNumberGenerator.Fill(offerIdBytes);
+                var offerIdHex = Convert.ToHexString(offerIdBytes).ToLowerInvariant();
 
-            _pendingOffers[offerIdHex] = (pc, dc);
-            offers.Add(new SignalingOffer(offerIdBytes, fullSdp));
+                var expiry = new Timer(_ => ExpireOffer(offerIdHex), null, Timeout.Infinite, Timeout.Infinite);
+                _pendingOffers[offerIdHex] = (pc, dc, expiry);
+                expiry.Change(OfferLifetime, Timeout.InfiniteTimeSpan); // only now: an earlier one would find nothing to end
+                if (_disposed) { ExpireOffer(offerIdHex); break; }      // disposed while the addresses were gathered
+                offers.Add(new SignalingOffer(offerIdBytes, fullSdp));
+            }
+            catch
+            {
+                Drop(pc);
+                throw;
+            }
         }
         return offers;
     }
@@ -139,21 +170,29 @@ public class RtcPeerConnectionRoomHandler : ISignalingRoomHandler, IDisposable
         var pc = RTCPeerConnectionFactory.Create(CurrentConfig());
         WirePeer(pc, remoteHex);
 
-        if (OnPeerConnectionCreated != null)
-            await OnPeerConnectionCreated(pc, remoteHex).ConfigureAwait(false);
-
-        await pc.SetRemoteDescription(new RTCSessionDescriptionInit { Type = "offer", Sdp = offerSdp }).ConfigureAwait(false);
-        var answer = await pc.CreateAnswer().ConfigureAwait(false);
-        await pc.SetLocalDescription(answer).ConfigureAwait(false);
-
-        // Same reason as CreateOffersAsync - WebTorrent tracker protocol doesn't trickle,
-        // so the answer SDP must have candidates embedded before we return it.
-        var fullSdp = await WaitForIceGatheringCompleteAsync(pc, answer.Sdp ?? "", ct).ConfigureAwait(false);
-
-        if (!TryInstallPeer(remoteHex, new PeerEntry { Pc = pc, OfferIdHex = offerIdHex }))
+        string fullSdp;
+        try
         {
-            try { pc.Close(); } catch { }
-            pc.Dispose();
+            if (OnPeerConnectionCreated != null)
+                await OnPeerConnectionCreated(pc, remoteHex).ConfigureAwait(false);
+
+            await pc.SetRemoteDescription(new RTCSessionDescriptionInit { Type = "offer", Sdp = offerSdp }).ConfigureAwait(false);
+            var answer = await pc.CreateAnswer().ConfigureAwait(false);
+            await pc.SetLocalDescription(answer).ConfigureAwait(false);
+
+            // Same reason as CreateOffersAsync - WebTorrent tracker protocol doesn't trickle,
+            // so the answer SDP must have candidates embedded before we return it.
+            fullSdp = await WaitForIceGatheringCompleteAsync(pc, answer.Sdp ?? "", ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            Drop(pc);
+            throw;
+        }
+
+        if (_disposed || !TryInstallPeer(remoteHex, new PeerEntry { Pc = pc, OfferIdHex = offerIdHex }))
+        {
+            Drop(pc);
             return null;
         }
 
@@ -195,6 +234,7 @@ public class RtcPeerConnectionRoomHandler : ISignalingRoomHandler, IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         var offerIdHex = Convert.ToHexString(offerId).ToLowerInvariant();
         if (!_pendingOffers.TryRemove(offerIdHex, out var entry)) return;
+        entry.expiry.Dispose();
 
         var pc = entry.pc;
         var localDc = entry.dc;
@@ -203,24 +243,27 @@ public class RtcPeerConnectionRoomHandler : ISignalingRoomHandler, IDisposable
         // Cheap pre-check; TryInstallPeer re-decides authoritatively under the lock.
         if (_peers.TryGetValue(remoteHex, out var seen) && !Displaces(offerIdHex, seen))
         {
-            try { pc.Close(); } catch { }
-            pc.Dispose();
+            Drop(pc);
             return;
         }
 
         WirePeer(pc, remoteHex);
-        await pc.SetRemoteDescription(new RTCSessionDescriptionInit { Type = "answer", Sdp = answerSdp }).ConfigureAwait(false);
-
-        if (!TryInstallPeer(remoteHex, new PeerEntry { Pc = pc, OfferIdHex = offerIdHex }))
+        try { await pc.SetRemoteDescription(new RTCSessionDescriptionInit { Type = "answer", Sdp = answerSdp }).ConfigureAwait(false); }
+        catch
         {
-            try { pc.Close(); } catch { }
-            pc.Dispose();
+            Drop(pc);
+            throw;
+        }
+
+        if (_disposed || !TryInstallPeer(remoteHex, new PeerEntry { Pc = pc, OfferIdHex = offerIdHex }))
+        {
+            Drop(pc);
             return;
         }
 
         OnPeerConnection?.Invoke(pc, remoteHex);
 
-        if (localDc != null) OnDataChannel?.Invoke(localDc, remoteHex);
+        if (localDc != null) RaiseDataChannel(pc, localDc, remoteHex);
     }
 
     /// <summary>
@@ -262,11 +305,7 @@ public class RtcPeerConnectionRoomHandler : ISignalingRoomHandler, IDisposable
             }
             _peers[remoteHex] = entry;
         }
-        if (displaced != null)
-        {
-            try { displaced.Close(); } catch { }
-            displaced.Dispose();
-        }
+        if (displaced != null) Drop(displaced);
         return true;
     }
 
@@ -274,9 +313,30 @@ public class RtcPeerConnectionRoomHandler : ISignalingRoomHandler, IDisposable
     // INTERNAL
     // ========================
 
+    private void RaiseDataChannel(IRTCPeerConnection pc, IRTCDataChannel channel, string remoteHex)
+    {
+        OnPeerDataChannel?.Invoke(pc, channel, remoteHex);
+        OnDataChannel?.Invoke(channel, remoteHex);
+    }
+
+    private void ExpireOffer(string offerIdHex)
+    {
+        if (!_pendingOffers.TryRemove(offerIdHex, out var entry)) return; // answered meanwhile
+        entry.expiry.Dispose();
+        Drop(entry.pc);
+    }
+
+    // Runs on a timer's thread too, where an exception would end the process.
+    private void Drop(IRTCPeerConnection pc)
+    {
+        try { pc.Close(); } catch { }
+        try { OnPeerConnectionDropped?.Invoke(pc); } catch { }
+        try { pc.Dispose(); } catch { }
+    }
+
     private void WirePeer(IRTCPeerConnection pc, string remoteHex)
     {
-        pc.OnDataChannel += ch => OnDataChannel?.Invoke(ch, remoteHex);
+        pc.OnDataChannel += ch => RaiseDataChannel(pc, ch, remoteHex);
         pc.OnConnectionStateChange += state =>
         {
             if (state == "disconnected" || state == "failed" || state == "closed")
@@ -303,6 +363,7 @@ public class RtcPeerConnectionRoomHandler : ISignalingRoomHandler, IDisposable
 
         foreach (var kvp in _pendingOffers)
         {
+            kvp.Value.expiry.Dispose();
             try { kvp.Value.pc.Close(); } catch { }
             kvp.Value.pc.Dispose();
         }

@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.5.23 (not released)
+
+- **`RtcPeerConnectionRoomHandler` closes the connections of offers that nobody answers**, after `OfferLifetime` (50 s, as long as the tracker client
+  accepts an answer). They stayed open until the handler was disposed, up to five with every announce, so an app that stays in a room for hours
+  collected hundreds. Chrome allows about 500 for a page and then refuses new ones. An offer or answer that cannot be used leaves none behind either.
+- `OnPeerConnectionDropped` says when the handler has closed a connection that serves no peer.
+- `OnPeerDataChannel` is `OnDataChannel` with the connection the channel belongs to. When the offers of two peers cross, a peer has two for a moment.
+- **Fix (desktop):** `SignalingState` said `have_local_offer` where the standard, browsers and the event say `have-local-offer`.
+
 ## 2.5.22 (2026-12-25)
 
 SpawnDev.RTC.Server stays at 2.5.21.

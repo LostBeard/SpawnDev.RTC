@@ -41,7 +41,7 @@ namespace SpawnDev.RTC.Desktop
         public string ConnectionState => NativeConnection.connectionState.ToString();
         public string IceConnectionState => NativeConnection.iceConnectionState.ToString();
         public string IceGatheringState => NativeConnection.iceGatheringState.ToString();
-        public string SignalingState => NativeConnection.signalingState.ToString();
+        public string SignalingState => NativeConnection.signalingState.ToString().Replace('_', '-'); // "have-local-offer", as in a browser
 
         public RTCSessionDescriptionInit? LocalDescription
         {
