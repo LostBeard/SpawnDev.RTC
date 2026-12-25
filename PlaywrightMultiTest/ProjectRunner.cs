@@ -246,9 +246,12 @@ namespace PlaywrightMultiTest
                                 },
                                 Args = new[]
                                 {
-                                    "--enable-unsafe-webgpu",
-                                    "--enable-features=Vulkan,WebGPUService,SkiaGraphite,FileSystemAccessPersistentPermission",
-                                    "--ignore-gpu-blocklist",
+                                    // No test here needs a GPU, so Chrome leaves it alone: a run disturbs nobody's measurement, and it works while the
+                                    // graphics driver hangs (12-25: a browser that loaded it could not even be ended).
+                                    "--disable-gpu",
+                                    "--disable-software-rasterizer", // SwiftShader comes in through the Vulkan loader, which loads the driver too
+                                    "--disable-gpu-process-for-dx12-info-collection",
+                                    "--enable-features=FileSystemAccessPersistentPermission",
                                     "--no-sandbox",
                                     // Auto-grant file system write permission (no prompt)
                                     "--disable-features=FileSystemAccessPermissionPrompt",

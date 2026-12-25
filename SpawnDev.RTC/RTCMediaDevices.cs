@@ -28,7 +28,7 @@ namespace SpawnDev.RTC
         /// <summary>
         /// Requests access to screen capture.
         /// Browser: wraps navigator.mediaDevices.getDisplayMedia.
-        /// Desktop: not yet supported (requires SpawnDev.MultiMedia DXGI integration).
+        /// Desktop: SpawnDev.MultiMedia captures the screen; add the video track it gives to the connection with DesktopRTCPeerConnection.AddTrack.
         /// </summary>
         public static Task<IRTCMediaStream> GetDisplayMedia(MediaStreamConstraints? constraints = null)
         {
@@ -39,8 +39,8 @@ namespace SpawnDev.RTC
             else
             {
                 throw new PlatformNotSupportedException(
-                    "GetDisplayMedia is not yet supported on desktop. " +
-                    "Desktop screen capture requires SpawnDev.MultiMedia DXGI integration.");
+                    "On the desktop, capture the screen with SpawnDev.MultiMedia's MediaDevices.GetDisplayMedia (2.7.0 or later) " +
+                    "and add its video track with DesktopRTCPeerConnection.AddTrack.");
             }
         }
 

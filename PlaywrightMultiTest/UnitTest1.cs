@@ -6,7 +6,8 @@ namespace PlaywrightMultiTest
 {
     [Parallelizable(ParallelScope.Self)]
     [TestFixture]
-    public class Tests : PageTest
+    // Not a PageTest: that opens a second browser for every run (Playwright's bundled one, which loads the graphics driver) and no test uses its page.
+    public class Tests
     {
         public static IEnumerable<TestCaseData> TestCases => ProjectRunner.Instance.TestCases;
 

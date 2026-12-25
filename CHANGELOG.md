@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.5.22 (unreleased)
+
+- **Fix (desktop): only cameras that give NV12 could send video.** `MultiMediaVideoSource` was documented to convert other formats and
+  refused them instead. It takes BGRA, I420, YUY2, UYVY and RGB24 now. BGRA is what `MediaDevices.GetDisplayMedia` of SpawnDev.MultiMedia
+  gives, so a screen or a window can be shared from a desktop app; one of an odd size loses its last column or row.
+- SpawnDev.MultiMedia 2.6.2 -> 2.7.1: received desktop video no longer has unwritten lines at the bottom (640x360 arrived as 640x368), a
+  camera gives the size, rate and format that are asked for, capturing the screen works, and a camera that gives RGB24 has red and blue in
+  place.
+
 ## 2.5.21 (2026-12-24)
 
 SpawnDev.RTC.Server 2.5.21 ships alongside.

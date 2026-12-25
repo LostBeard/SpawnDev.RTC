@@ -510,6 +510,116 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
             Console.WriteLine($"[VideoReceiver] first frames after {gotFirstAt.TotalSeconds:0.0} s, {during} frames in 3 s at MaxFramesPerSecond 5, square {square}, ramp {rampLeft}->{rampRight}");
         }
 
+        /// <summary>
+        /// Every picture format a camera or a shared screen gives arrives as the same picture: a grey ramp with a red square, so that swapped
+        /// colours show too. Sent the way a track sends, through OnFrame. The last one is a window of an odd size. Windows only.
+        /// </summary>
+        [TestMethod]
+        public async Task Phase4c_Desktop_VideoBridge_SendsEveryPictureFormat()
+        {
+            if (OperatingSystem.IsBrowser()) return;
+            if (!OperatingSystem.IsWindows()) return;
+
+            const int Width = 320, Height = 240;
+            var config = new RTCPeerConnectionConfig { IceServers = new[] { new RTCIceServerConfig { Urls = new[] { "stun:stun.l.google.com:19302" } } } };
+            using var pc1 = RTCPeerConnectionFactory.Create(config);
+            using var pc2 = RTCPeerConnectionFactory.Create(config);
+            pc1.OnIceCandidate += c => _ = pc2.AddIceCandidate(c);
+            pc2.OnIceCandidate += c => _ = pc1.AddIceCandidate(c);
+            using var source = new StubVideoTrack(Width, Height, 30);
+            ((DesktopRTCPeerConnection)pc1).AddTrack(source);
+            using var sinkSource = new StubVideoTrack(Width, Height, 30);
+            ((DesktopRTCPeerConnection)pc2).AddTrack(sinkSource);
+            pc1.CreateDataChannel("signal");
+            pc2.OnDataChannel += _ => { };
+
+            using var receiver = pc2.ReceiveVideoFrames();
+            var frames = new System.Collections.Concurrent.ConcurrentQueue<Video.RTCVideoFrame>();
+            receiver.OnFrame += f => frames.Enqueue(f);
+            receiver.Start();
+
+            var offer = await pc1.CreateOffer();
+            await pc1.SetLocalDescription(offer);
+            await pc2.SetRemoteDescription(offer);
+            var answer = await pc2.CreateAnswer();
+            await pc2.SetLocalDescription(answer);
+            await pc1.SetRemoteDescription(answer);
+
+            var bridge = ((DesktopRTCPeerConnection)pc1).VideoSources.First();
+            string? error = null;
+            bridge.OnVideoSourceError += e => error = e;
+            var pictures = BuildRedSquareInEveryFormat(Width, Height);
+            VideoFrame current = pictures[0].frame;
+            using var stop = new CancellationTokenSource();
+            var pump = Task.Run(async () => { while (!stop.IsCancellationRequested) { source.Send(current); await Task.Delay(33); } });
+            try
+            {
+                foreach (var (name, frame) in pictures)
+                {
+                    error = null;
+                    current = frame;
+                    if (!frames.IsEmpty) await Task.Delay(1000);     // what is still on its way was sent in the format before
+                    frames.Clear();
+                    var clock = System.Diagnostics.Stopwatch.StartNew();
+                    while (frames.Count < 2 && clock.Elapsed < TimeSpan.FromSeconds(20)) await Task.Delay(50);
+                    if (error != null) throw new Exception($"{name}: {error}");
+                    if (frames.Count < 2) throw new Exception($"{name}: no picture arrived in 20 s");
+                    var f = frames.Last();
+                    if (f.Width != Width || f.Height != Height) throw new Exception($"{name}: the picture is {f.Width}x{f.Height}, expected {Width}x{Height}");
+                    (int b, int g, int r) At(double x, double y) { var i = ((int)(y * f.Height) * f.Width + (int)(x * f.Width)) * 4; return (f.Bgra[i], f.Bgra[i + 1], f.Bgra[i + 2]); }
+                    var red = At(0.62, 0.37);
+                    if (red.r < 150 || red.g > 90 || red.b > 90) throw new Exception($"{name}: the red square arrived as red {red.r}, green {red.g}, blue {red.b}");
+                    var left = At(0.1, 0.75); var right = At(0.9, 0.75);
+                    if (right.g - left.g < 80) throw new Exception($"{name}: the ramp did not survive: left {left.g}, right {right.g}");
+                    if (Math.Abs(right.r - right.b) > 30) throw new Exception($"{name}: grey arrived with a colour: red {right.r}, blue {right.b}");
+                }
+            }
+            finally { stop.Cancel(); await pump; }
+        }
+
+        /// <summary>One picture, a grey ramp with a red square in the upper right, in each format the bridge takes.</summary>
+        private static List<(string name, VideoFrame frame)> BuildRedSquareInEveryFormat(int width, int height)
+        {
+            static byte[] Bgra(int w, int h)
+            {
+                var d = new byte[w * h * 4];
+                for (int y = 0; y < h; y++)
+                    for (int x = 0; x < w; x++)
+                    {
+                        var i = (y * w + x) * 4;
+                        var red = x > w / 2 && x < w * 3 / 4 && y > h / 4 && y < h / 2;
+                        d[i] = d[i + 1] = red ? (byte)20 : (byte)(x * 200 / w + 20);
+                        d[i + 2] = red ? (byte)220 : d[i];
+                        d[i + 3] = 255;
+                    }
+                return d;
+            }
+            var bgra = Bgra(width, height);
+            var nv12 = new byte[width * height * 3 / 2];
+            PixelFormatConverter.BGRAtoNV12(bgra, nv12, width, height);
+            var i420 = new byte[nv12.Length];
+            PixelFormatConverter.BGRAtoI420(bgra, i420, width, height);
+            byte[] yuy2 = new byte[width * height * 2], uyvy = new byte[yuy2.Length], rgb24 = new byte[width * height * 3];
+            for (int y = 0; y < height; y++)
+                for (int x = 0; x < width; x++)
+                {
+                    int p = y * width + x, chroma = width * height + (x % 2) * (width * height / 4) + y / 2 * (width / 2) + x / 2;   // U for even x, V for odd x
+                    yuy2[p * 2] = i420[p]; yuy2[p * 2 + 1] = i420[chroma];
+                    uyvy[p * 2] = i420[chroma]; uyvy[p * 2 + 1] = i420[p];
+                    rgb24[p * 3] = bgra[p * 4 + 2]; rgb24[p * 3 + 1] = bgra[p * 4 + 1]; rgb24[p * 3 + 2] = bgra[p * 4];
+                }
+            return new()
+            {
+                ("NV12", new VideoFrame(width, height, VideoPixelFormat.NV12, nv12, 0)),
+                ("BGRA", new VideoFrame(width, height, VideoPixelFormat.BGRA, bgra, 0)),
+                ("I420", new VideoFrame(width, height, VideoPixelFormat.I420, i420, 0)),
+                ("YUY2", new VideoFrame(width, height, VideoPixelFormat.YUY2, yuy2, 0)),
+                ("UYVY", new VideoFrame(width, height, VideoPixelFormat.UYVY, uyvy, 0)),
+                ("RGB24", new VideoFrame(width, height, VideoPixelFormat.RGB24, rgb24, 0)),
+                ("BGRA of an odd size", new VideoFrame(width + 1, height + 1, VideoPixelFormat.BGRA, Bgra(width + 1, height + 1), 0)),
+            };
+        }
+
         /// <summary>A luma ramp, a bright square in the upper right, flat chroma: easy to recognise after a lossy round trip, the same on every frame.</summary>
         private static byte[] BuildStructuredPatternNV12(int width, int height)
         {
@@ -572,6 +682,9 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
             public event Action? OnUnmute;
             public event Action? OnEnded;
 #pragma warning restore CS0067
+
+            /// <summary>Sends a picture the way a camera's track does.</summary>
+            public void Send(VideoFrame frame) => OnFrame?.Invoke(frame);
 
             public void Stop()
             {

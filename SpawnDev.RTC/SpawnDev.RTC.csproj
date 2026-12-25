@@ -4,7 +4,7 @@
 		<TargetFramework>net10.0</TargetFramework>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
-		<Version>2.5.21</Version>
+		<Version>2.5.22-local.1</Version>
 		<PackageReleaseNotes>v2.5.21: fixes a browser page that could not connect any more after 500 connections; a published browser app no longer carries the desktop implementation. Full history: CHANGELOG.md.</PackageReleaseNotes>
 		<GeneratePackageOnBuild>True</GeneratePackageOnBuild>
 		<GenerateDocumentationFile>true</GenerateDocumentationFile>
@@ -33,7 +33,7 @@
 		<PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="10.0.16" />
 		<PackageReference Include="SpawnDev.SpawnJS" Version="3.0.22" />
 		<PackageReference Include="SpawnDev.SpawnJS.Cryptography" Version="2.1.2" />
-		<PackageReference Include="SpawnDev.MultiMedia" Version="2.6.2" />
+		<PackageReference Include="SpawnDev.MultiMedia" Version="2.7.1" />
 	</ItemGroup>
 
 	<ItemGroup>

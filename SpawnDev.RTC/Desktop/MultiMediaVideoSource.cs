@@ -7,12 +7,12 @@ namespace SpawnDev.RTC.Desktop
     /// <summary>
     /// Bridges a SpawnDev.MultiMedia <see cref="IVideoTrack"/> (desktop webcam capture) into
     /// SipSorcery's <see cref="IVideoSource"/> shape so raw video frames from MediaFoundation /
-    /// DirectShow are encoded to H.264 via <see cref="VideoEncoderFactory.CreateH264"/> and
+    /// DirectShow are encoded to H.264 via <see cref="VideoEncoderFactory.CreateH264(int, int, int, int)"/> and
     /// delivered as encoded samples on the RTCPeerConnection for RTP transmission.
     ///
-    /// Supported input: NV12, I420, or BGRA pixel formats at the track's native resolution + fps.
-    /// The bridge converts non-NV12 formats to NV12 using SpawnDev.MultiMedia's PixelFormatConverter
-    /// (CPU path; GPU conversion available via GpuPixelFormatConverter when hot loops need it).
+    /// Input: NV12 goes to the encoder as it is; BGRA (a shared screen or window), I420, YUY2, UYVY and RGB24 are converted to it on
+    /// the CPU with SpawnDev.MultiMedia's PixelFormatConverter. A BGRA picture with an odd width or height loses its last column or row,
+    /// because H.264 needs even ones. For a camera that gives MJPG, ask for NV12 with MediaTrackConstraints.PixelFormat.
     ///
     /// Codec: H.264 baseline profile, CBR, low-latency mode (~20 ms per-frame latency typical on
     /// hardware-accelerated MFT encoders). The SDP offer advertises H.264 with
@@ -92,7 +92,13 @@ namespace SpawnDev.RTC.Desktop
         public void ExternalVideoSourceRawSample(uint durationMilliseconds, int width, int height, byte[] sample, VideoPixelFormatsEnum pixelFormat)
         {
             if (_closed || _paused) return;
-            EncodeAndRaise(width, height, sample, pixelFormat, durationMilliseconds);
+            EncodeAndRaise(width, height, sample, pixelFormat switch
+            {
+                VideoPixelFormatsEnum.NV12 => VideoPixelFormat.NV12,
+                VideoPixelFormatsEnum.I420 => VideoPixelFormat.I420,
+                VideoPixelFormatsEnum.Bgra => VideoPixelFormat.BGRA,
+                _ => throw new NotSupportedException($"MultiMediaVideoSource takes NV12, I420 or BGRA here, not {pixelFormat}."),
+            });
         }
 
         public void ExternalVideoSourceRawSampleFaster(uint durationMilliseconds, RawImage rawImage)
@@ -154,9 +160,7 @@ namespace SpawnDev.RTC.Desktop
 
             try
             {
-                var pixelFormat = MapPixelFormat(frame.Format);
-                double fps = _track.FrameRate > 0 ? _track.FrameRate : 30.0;
-                EncodeAndRaise(frame.Width, frame.Height, frame.Data.ToArray(), pixelFormat, (uint)(1000.0 / fps));
+                EncodeAndRaise(frame.Width, frame.Height, frame.Data.ToArray(), frame.Format);
             }
             catch (Exception ex)
             {
@@ -164,15 +168,10 @@ namespace SpawnDev.RTC.Desktop
             }
         }
 
-        private void EncodeAndRaise(int width, int height, byte[] sample, VideoPixelFormatsEnum pixelFormat, uint durationMilliseconds)
+        private void EncodeAndRaise(int width, int height, byte[] sample, VideoPixelFormat format)
         {
-            if ((width & 1) != 0 || (height & 1) != 0)
-                throw new NotSupportedException($"MultiMediaVideoSource: frame dimensions must be even ({width}x{height}). NV12 / I420 encoders require even width+height.");
-
+            var nv12 = ToNv12(ref width, ref height, sample, format);
             EnsureEncoder(width, height);
-
-            var nv12 = EnsureNv12(width, height, sample, pixelFormat);
-            if (nv12 == null) return;
 
             if (_forceKeyFrameRequested)
             {
@@ -215,33 +214,33 @@ namespace SpawnDev.RTC.Desktop
             _encoder = null;
         }
 
-        private static byte[]? EnsureNv12(int width, int height, byte[] sample, VideoPixelFormatsEnum pixelFormat)
+        /// <summary>The picture as the encoder takes it: NV12, with an even width and height.</summary>
+        private static byte[] ToNv12(ref int width, ref int height, byte[] sample, VideoPixelFormat format)
         {
-            // MediaFoundation H.264 MFT accepts NV12 natively. Most Windows hardware cameras
-            // emit NV12 by default so the zero-copy case is the common one. For other formats
-            // the bridge throws with a clear pointer at SpawnDev.MultiMedia.PixelFormatConverter
-            // / GpuPixelFormatConverter for upstream conversion (CPU and 6-backend GPU paths
-            // exist; this bridge intentionally stays thin and does not embed a conversion
-            // pipeline of its own).
-            if (pixelFormat == VideoPixelFormatsEnum.NV12) return sample;
+            if (format is not (VideoPixelFormat.NV12 or VideoPixelFormat.BGRA or VideoPixelFormat.I420 or VideoPixelFormat.RGB24 or VideoPixelFormat.YUY2 or VideoPixelFormat.UYVY))
+                throw new NotSupportedException($"MultiMediaVideoSource cannot send {format} pictures. Ask the camera for NV12: MediaTrackConstraints.PixelFormat = VideoPixelFormat.NV12.");
 
-            throw new NotSupportedException(
-                $"MultiMediaVideoSource: input frame format {pixelFormat} must be converted to NV12 " +
-                $"before feeding the H.264 bridge. Use SpawnDev.MultiMedia.PixelFormatConverter.Convert " +
-                $"(CPU) or GpuPixelFormatConverter (GPU, all 6 ILGPU backends) upstream, or request " +
-                $"NV12 capture via MediaTrackConstraints.PixelFormat = VideoPixelFormat.NV12 when calling " +
-                $"MediaDevices.GetUserMedia.");
-        }
-
-        private static VideoPixelFormatsEnum MapPixelFormat(VideoPixelFormat mmFormat)
-        {
-            return mmFormat switch
+            int w = width & ~1, h = height & ~1;
+            if (w != width || h != height)
             {
-                VideoPixelFormat.NV12 => VideoPixelFormatsEnum.NV12,
-                VideoPixelFormat.I420 => VideoPixelFormatsEnum.I420,
-                VideoPixelFormat.BGRA => VideoPixelFormatsEnum.Bgra,
-                _ => throw new NotSupportedException($"MultiMediaVideoSource: SpawnDev.MultiMedia VideoPixelFormat {mmFormat} has no direct sipsorcery equivalent.")
-            };
+                // A shared window has any size. In the other formats two pixels share a colour, so they never have an odd one.
+                if (format != VideoPixelFormat.BGRA) throw new NotSupportedException($"MultiMediaVideoSource: a {format} picture needs an even width and height, not {width}x{height}.");
+                var cut = new byte[w * h * 4];
+                for (int y = 0; y < h; y++) Buffer.BlockCopy(sample, y * width * 4, cut, y * w * 4, w * 4);
+                (sample, width, height) = (cut, w, h);
+            }
+            if (format == VideoPixelFormat.NV12) return sample;
+
+            var size = PixelFormatConverter.GetFrameSize(VideoPixelFormat.NV12, w, h);
+            if (format is VideoPixelFormat.YUY2 or VideoPixelFormat.UYVY)   // the converter has no direct way from these to NV12
+            {
+                var i420 = new byte[size];
+                PixelFormatConverter.Convert(sample, format, i420, VideoPixelFormat.I420, w, h);
+                (sample, format) = (i420, VideoPixelFormat.I420);
+            }
+            var nv12 = new byte[size];
+            PixelFormatConverter.Convert(sample, format, nv12, VideoPixelFormat.NV12, w, h);
+            return nv12;
         }
 
         public void Dispose()
