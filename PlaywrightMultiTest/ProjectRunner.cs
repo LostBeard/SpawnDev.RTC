@@ -71,8 +71,10 @@ namespace PlaywrightMultiTest
             p.EnableRaisingEvents = true;
 
             // Use event-based async reads to avoid pipe buffer deadlocks
-            p.OutputDataReceived += (_, _) => { };
-            p.ErrorDataReceived += (_, _) => { };
+            var errors = new System.Collections.Concurrent.ConcurrentDictionary<string, byte>(); // MSBuild prints each error twice
+            void Read(object _, DataReceivedEventArgs e) { if (e.Data?.Contains(": error ") == true) errors.TryAdd(e.Data.Trim(), 0); }
+            p.OutputDataReceived += Read;
+            p.ErrorDataReceived += Read;
 
             var exitTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             p.Exited += (_, _) => exitTcs.TrySetResult(true);
@@ -93,6 +95,7 @@ namespace PlaywrightMultiTest
                 // redirected stream handles. Use a short timed wait instead.
                 p.WaitForExit(5000);
                 LogStatus($"RunDotnetAsync: done PID={p.Id} exit={p.ExitCode}");
+                if (p.ExitCode != 0) foreach (var e in errors.Keys.Order().Take(20)) LogStatus(e);
                 return p.ExitCode;
             }
             else
