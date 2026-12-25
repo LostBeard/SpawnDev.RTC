@@ -1,6 +1,8 @@
 # Changelog
 
-## 2.5.22 (unreleased)
+## 2.5.22 (2026-12-25)
+
+SpawnDev.RTC.Server stays at 2.5.21.
 
 - **Fix (desktop): only cameras that give NV12 could send video.** `MultiMediaVideoSource` was documented to convert other formats and
   refused them instead. It takes BGRA, I420, YUY2, UYVY and RGB24 now. BGRA is what `MediaDevices.GetDisplayMedia` of SpawnDev.MultiMedia

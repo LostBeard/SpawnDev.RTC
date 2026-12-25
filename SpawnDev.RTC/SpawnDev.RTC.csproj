@@ -4,8 +4,8 @@
 		<TargetFramework>net10.0</TargetFramework>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
-		<Version>2.5.22-local.1</Version>
-		<PackageReleaseNotes>v2.5.21: fixes a browser page that could not connect any more after 500 connections; a published browser app no longer carries the desktop implementation. Full history: CHANGELOG.md.</PackageReleaseNotes>
+		<Version>2.5.22</Version>
+		<PackageReleaseNotes>v2.5.22: desktop apps can send video from every camera and share a screen, not only from cameras that give NV12; received desktop video is complete at the bottom. Full history: CHANGELOG.md.</PackageReleaseNotes>
 		<GeneratePackageOnBuild>True</GeneratePackageOnBuild>
 		<GenerateDocumentationFile>true</GenerateDocumentationFile>
 		<EmbedAllSources>true</EmbedAllSources>
