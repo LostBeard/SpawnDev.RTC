@@ -41,7 +41,13 @@ namespace SpawnDev.RTC.Desktop
         public string ConnectionState => NativeConnection.connectionState.ToString();
         public string IceConnectionState => NativeConnection.iceConnectionState.ToString();
         public string IceGatheringState => NativeConnection.iceGatheringState.ToString();
-        public string SignalingState => NativeConnection.signalingState.ToString().Replace('_', '-'); // "have-local-offer", as in a browser
+        public string SignalingState => StandardSignalingState(NativeConnection);
+
+        // SIPSorcery starts at "closed", keeps the last state when the connection is closed, and writes "have_local_offer".
+        internal static string StandardSignalingState(RTCPeerConnection pc)
+            => pc.IsClosed || pc.connectionState == RTCPeerConnectionState.closed ? "closed"
+             : pc.signalingState == RTCSignalingState.closed ? "stable"
+             : pc.signalingState.ToString().Replace('_', '-');
 
         public RTCSessionDescriptionInit? LocalDescription
         {
@@ -271,13 +277,13 @@ namespace SpawnDev.RTC.Desktop
         public async Task SetLocalDescription()
         {
             // Implicit: create offer or answer based on signaling state
-            var state = NativeConnection.signalingState;
-            if (state == RTCSignalingState.stable || state == RTCSignalingState.have_local_offer)
+            var state = SignalingState;
+            if (state == "stable" || state == "have-local-offer")
             {
                 var offer = await CreateOffer();
                 await SetLocalDescription(offer);
             }
-            else if (state == RTCSignalingState.have_remote_offer)
+            else if (state == "have-remote-offer")
             {
                 var answer = await CreateAnswer();
                 await SetLocalDescription(answer);
@@ -589,7 +595,7 @@ namespace SpawnDev.RTC.Desktop
 
         private void HandleSignalingStateChange()
         {
-            OnSignalingStateChange?.Invoke(NativeConnection.signalingState.ToString().Replace("_", "-"));
+            OnSignalingStateChange?.Invoke(SignalingState);
         }
 
         private void HandleNegotiationNeeded()

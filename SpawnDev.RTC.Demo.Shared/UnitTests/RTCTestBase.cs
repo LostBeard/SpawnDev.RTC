@@ -34,11 +34,7 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
         {
             using var pc = RTCPeerConnectionFactory.Create();
             if (pc == null) throw new Exception("PeerConnection is null");
-            // W3C spec: initial signaling state is "stable" (not "new")
-            // SipSorcery may return "closed" or "Closed" before offer/answer
-            var state = pc.SignalingState.ToLowerInvariant();
-            if (state != "stable" && state != "closed")
-                throw new Exception($"Expected initial signaling state 'stable' or 'closed', got '{pc.SignalingState}'");
+            if (pc.SignalingState != "stable") throw new Exception($"Expected initial signaling state 'stable', got '{pc.SignalingState}'");
             await Task.CompletedTask;
         }
 

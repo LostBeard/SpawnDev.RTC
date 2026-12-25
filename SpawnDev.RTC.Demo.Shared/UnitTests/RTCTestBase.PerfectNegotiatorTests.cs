@@ -131,6 +131,39 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
             catch (ArgumentNullException) { /* expected */ }
         }
 
+        /// <summary>
+        /// A new connection that has sent nothing is in no collision: the impolite side takes the first offer too. On the desktop it ignored it up to 2.5.22,
+        /// because a new connection said "closed" there and not "stable".
+        /// </summary>
+        [TestMethod]
+        public async Task PerfectNegotiator_ImpoliteSide_AnswersTheFirstOffer()
+        {
+            using var caller = RTCPeerConnectionFactory.Create();
+            using var callee = RTCPeerConnectionFactory.Create();
+            RTCSessionDescriptionInit? sent = null;
+            using var neg = new PerfectNegotiator(callee, polite: false, desc => { sent = desc; return Task.CompletedTask; }, _ => Task.CompletedTask);
+            using var dc = caller.CreateDataChannel("first");
+            var offer = await caller.CreateOffer();
+            await caller.SetLocalDescription(offer);
+            await neg.HandleRemoteDescriptionAsync(offer);
+            if (sent?.Type != "answer") throw new Exception($"the first offer got {sent?.Type ?? "nothing"} back, state {callee.SignalingState}");
+            await caller.SetRemoteDescription(sent);
+            if (caller.SignalingState != "stable" || callee.SignalingState != "stable") throw new Exception($"after the answer: {caller.SignalingState} / {callee.SignalingState}");
+        }
+
+        /// <summary>The signaling state from the first to the last moment, and the short form of SetLocalDescription on a new connection (the desktop did nothing).</summary>
+        [TestMethod]
+        public async Task SignalingState_FromNewToClosed()
+        {
+            using var pc = RTCPeerConnectionFactory.Create();
+            if (pc.SignalingState != "stable") throw new Exception($"new: {pc.SignalingState}");
+            using var dc = pc.CreateDataChannel("state");
+            await pc.SetLocalDescription();
+            if (pc.SignalingState != "have-local-offer" || pc.LocalDescription?.Type != "offer") throw new Exception($"after SetLocalDescription(): {pc.SignalingState}, {pc.LocalDescription?.Type ?? "no description"}");
+            pc.Close();
+            if (pc.SignalingState != "closed") throw new Exception($"closed: {pc.SignalingState}");
+        }
+
         [TestMethod]
         public async Task PerfectNegotiator_AutoSendsOfferOnNegotiationNeeded()
         {

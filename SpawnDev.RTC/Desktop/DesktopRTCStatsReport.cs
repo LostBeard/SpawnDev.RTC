@@ -50,7 +50,7 @@ namespace SpawnDev.RTC.Desktop
                         // surfaced here because SipSorcery does not expose a separate
                         // stats entry for connection state and monitoring tools want it.
                         ["connectionState"] = ToW3CState(pc.connectionState.ToString()),
-                        ["signalingState"] = ToW3CSignalingState(pc.signalingState.ToString()),
+                        ["signalingState"] = DesktopRTCPeerConnection.StandardSignalingState(pc),
                         ["iceGatheringState"] = ToW3CState(pc.iceGatheringState.ToString()),
                         ["iceConnectionState"] = ToW3CState(pc.iceConnectionState.ToString()),
                     },
@@ -79,14 +79,7 @@ namespace SpawnDev.RTC.Desktop
         public string[] Keys() => _byId.Keys.ToArray();
         public void Dispose() { }
 
-        // SipSorcery uses PascalCase + underscore separators for compound states
-        // (e.g. "have_local_offer"). The W3C standard is lowercase + hyphen
-        // ("have-local-offer"). Downstream code typically wants the W3C shape so
-        // logs and comparisons line up with the browser side.
         private static string ToW3CState(string s)
             => s.ToLowerInvariant();
-
-        private static string ToW3CSignalingState(string s)
-            => s.ToLowerInvariant().Replace('_', '-');
     }
 }

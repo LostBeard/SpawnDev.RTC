@@ -7,7 +7,9 @@
   collected hundreds. Chrome allows about 500 for a page and then refuses new ones. An offer or answer that cannot be used leaves none behind either.
 - `OnPeerConnectionDropped` says when the handler has closed a connection that serves no peer.
 - `OnPeerDataChannel` is `OnDataChannel` with the connection the channel belongs to. When the offers of two peers cross, a peer has two for a moment.
-- **Fix (desktop):** `SignalingState` said `have_local_offer` where the standard, browsers and the event say `have-local-offer`.
+- **Fix (desktop): `SignalingState` follows the standard**, as in a browser: a new connection is `stable` (it said `closed`), a closed one `closed` (it kept
+  its last state), and `have_local_offer` is `have-local-offer`. Two things did not work because of it: `SetLocalDescription()` without a description
+  did nothing on a new connection, and `PerfectNegotiator` with `polite: false` ignored the first offer it got.
 
 ## 2.5.22 (2026-12-25)
 
