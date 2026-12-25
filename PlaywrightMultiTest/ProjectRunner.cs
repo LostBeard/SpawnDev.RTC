@@ -516,7 +516,8 @@ namespace PlaywrightMultiTest
                     synthetic.AddRange(Synthetic(blazor2, "Signaling", "Embedded_TwoPeers", async (_) => await SignalingEmbeddedTest(blazor2)));
                     synthetic.AddRange(Synthetic(blazor2, "Signaling", "ReAnnounce_KeepsEstablishedConnection", async (_) => await SignalingReAnnounceKeepsConnectionTest(blazor2)));
                     synthetic.AddRange(Synthetic(blazor2, "Signaling", "Live_OpenWebTorrent", async (_) => await SignalingLiveTest()));
-                    synthetic.AddRange(Synthetic(blazor2, "Signaling", "CrossPlatform_BrowserDesktop", async (page) => await SignalingCrossPlatformTest(page, blazor2)));
+                    synthetic.AddRange(Synthetic(blazor2, "Signaling", "CrossPlatform_BrowserDesktop", async (page) => await SignalingCrossPlatformTest(page, blazor2, browserFirst: false)));
+                    synthetic.AddRange(Synthetic(blazor2, "Signaling", "CrossPlatform_BrowserFirst", async (page) => await SignalingCrossPlatformTest(page, blazor2, browserFirst: true)));
                     synthetic.AddRange(Synthetic(blazor2, "Signaling", "RoomIsolation", async (_) => await SignalingRoomIsolationTest(blazor2)));
                     synthetic.AddRange(Synthetic(blazor2, "ServerApp", "SmokeTest", async (_) => await ServerAppSmokeTest()));
                     foreach (var tc in synthetic) yield return tc;
@@ -1017,7 +1018,9 @@ namespace PlaywrightMultiTest
         /// browser peer speaks the raw WebTorrent tracker wire protocol from JavaScript. Proves the new
         /// signaling client's wire format is byte-compatible with any plain JS WebTorrent peer.
         /// </summary>
-        private static async Task SignalingCrossPlatformTest(IPage browserPage, TestableBlazorWasm blazorProj)
+        // The tracker hands the offers of whoever announces to those already there: with the desktop first the browser's offer connects the two, else the
+        // desktop's does. The desktop keeps one connection per peer (the lower offer id when two cross), so the browser has to take whichever opens.
+        private static async Task SignalingCrossPlatformTest(IPage browserPage, TestableBlazorWasm blazorProj, bool browserFirst)
         {
             var trackerUrl = blazorProj.Server!.Url.TrimEnd('/').Replace("https://", "wss://") + "/announce";
             var roomName = "xplat-signaling-" + Guid.NewGuid().ToString("N")[..6];
@@ -1047,20 +1050,25 @@ namespace PlaywrightMultiTest
             desktopClient.OnConnected += () => { LogStatus("[Signaling XPlat] Desktop connected"); desktopConnected.TrySetResult(); };
             desktopClient.OnWarning += w => LogStatus($"[Signaling XPlat] Desktop warning: {w}");
 
-            desktopClient.Subscribe(room, handler);
-            // Drive connect + await it — otherwise AnnounceAsync just queues against
-            // an unopened socket, and browser may announce first on localhost.
-            await desktopClient.AnnounceAsync(room, new SpawnDev.RTC.Signaling.AnnounceOptions { Event = "started", NumWant = 5 });
-            if (await Task.WhenAny(desktopConnected.Task, Task.Delay(10_000)) != desktopConnected.Task)
-                throw new Exception("Desktop client did not report OnConnected within 10s");
-            // Give the queued announce a moment to flush onto the open socket.
-            await Task.Delay(500);
+            // The announce goes out once its offers have their addresses, which takes longer on a busy machine: only the tracker's answer says it is there.
+            var desktopInRoom = new TaskCompletionSource();
+            desktopClient.OnSwarmStats += (_, _) => desktopInRoom.TrySetResult();
+            async Task DesktopJoins()
+            {
+                desktopClient.Subscribe(room, handler);
+                await desktopClient.AnnounceAsync(room, new SpawnDev.RTC.Signaling.AnnounceOptions { Event = "started", NumWant = 5 });
+                if (await Task.WhenAny(desktopConnected.Task, Task.Delay(10_000)) != desktopConnected.Task)
+                    throw new Exception("Desktop client did not report OnConnected within 10s");
+                if (await Task.WhenAny(desktopInRoom.Task, Task.Delay(30_000)) != desktopInRoom.Task)
+                    throw new Exception("The tracker did not answer the desktop's announce within 30s");
+            }
+            if (!browserFirst) await DesktopJoins();
 
             // Browser peer via raw JS - same wire format as plain WebTorrent tracker clients.
             // The room hash must match how RoomKey.FromString does it: SHA-1 of UTF-8 bytes of the
             // room name with NO normalization (no .trim(), no .toLowerCase()).
             var wsUrl = trackerUrl;
-            var browserResult = await browserPage.EvaluateAsync<string>($@"
+            var browserTask = browserPage.EvaluateAsync<string>($@"
                 async () => {{
                     try {{
                         const ws = new WebSocket('{wsUrl}');
@@ -1078,8 +1086,15 @@ namespace PlaywrightMultiTest
                         const pc = new RTCPeerConnection({{ iceServers: [{{ urls: 'stun:stun.l.google.com:19302' }}] }});
                         const dc = pc.createDataChannel('data');
 
-                        const dcOpen = new Promise(r => dc.onopen = r);
-                        const msgReceived = new Promise(r => dc.onmessage = e => r(e.data));
+                        let opened, got;
+                        const dcOpen = new Promise(r => opened = r);
+                        const msgReceived = new Promise(r => got = r);
+                        const use = (channel, name) => {{
+                            channel.onmessage = e => got(e.data + ' (' + name + ')');
+                            const start = () => {{ channel.send('from browser'); opened(); }};
+                            if (channel.readyState === 'open') start(); else channel.onopen = start;
+                        }};
+                        use(dc, 'browser offer');
 
                         pc.onicecandidate = () => {{}};
 
@@ -1114,6 +1129,7 @@ namespace PlaywrightMultiTest
                                 }} else if (m.offer && !peerPCs.has(m.offer_id)) {{
                                     const pc2 = new RTCPeerConnection({{ iceServers: [{{ urls: 'stun:stun.l.google.com:19302' }}] }});
                                     pc2.onicecandidate = () => {{}};
+                                    pc2.ondatachannel = e2 => use(e2.channel, 'desktop offer');
                                     peerPCs.set(m.offer_id, pc2);
                                     await pc2.setRemoteDescription({{ type: 'offer', sdp: m.offer.sdp }});
                                     const ans = await pc2.createAnswer();
@@ -1131,16 +1147,22 @@ namespace PlaywrightMultiTest
                         }};
 
                         await Promise.race([dcOpen, new Promise((_, r) => setTimeout(() => r('dc timeout'), 15000))]);
-                        dc.send('from browser');
                         const received = await Promise.race([msgReceived, new Promise((_, r) => setTimeout(() => r('msg timeout'), 10000))]);
                         ws.close();
                         pc.close();
+                        peerPCs.forEach(p => p.close());
                         return 'OK:' + received;
                     }} catch (err) {{
                         return 'ERROR:' + (err.message || err);
                     }}
                 }}
             ");
+            if (browserFirst)
+            {
+                await Task.Delay(1500); // the page announces as soon as its socket is open
+                await DesktopJoins();
+            }
+            var browserResult = await browserTask;
 
             LogStatus($"[Signaling XPlat] Browser result: {browserResult}");
 
