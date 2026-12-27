@@ -4,8 +4,8 @@
 		<TargetFramework>net10.0</TargetFramework>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
-		<Version>2.5.24-local.2</Version>
-		<PackageReleaseNotes>v2.5.23: an app that stays in a room for hours no longer collects WebRTC connections for offers that nobody answered; the room handler says which connection a data channel belongs to. Full history: CHANGELOG.md.</PackageReleaseNotes>
+		<Version>2.5.24</Version>
+		<PackageReleaseNotes>v2.5.24: desktop: a busy connection no longer loses packets, lost data channel packets are sent again after one timeout, and a connection whose peer left ends its send thread. SpawnJS.Cryptography 2.2.3.</PackageReleaseNotes>
 		<GeneratePackageOnBuild>True</GeneratePackageOnBuild>
 		<GenerateDocumentationFile>true</GenerateDocumentationFile>
 		<EmbedAllSources>true</EmbedAllSources>
@@ -32,7 +32,7 @@
 	<ItemGroup>
 		<PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="10.0.16" />
 		<PackageReference Include="SpawnDev.SpawnJS" Version="3.0.22" />
-		<PackageReference Include="SpawnDev.SpawnJS.Cryptography" Version="2.1.2" />
+		<PackageReference Include="SpawnDev.SpawnJS.Cryptography" Version="2.2.3" />
 		<PackageReference Include="SpawnDev.MultiMedia" Version="2.7.1" />
 	</ItemGroup>
 
@@ -52,7 +52,7 @@
 		<ProjectReference Include="..\Src\sipsorcery\src\SIPSorcery\SIPSorcery.csproj" />
 	</ItemGroup>
 	<ItemGroup Condition="!Exists('$(MSBuildThisFileDirectory)..\Src\sipsorcery\src\SIPSorcery\SIPSorcery.csproj')">
-		<PackageReference Include="SpawnDev.SIPSorcery" Version="10.0.23-local.2" />
+		<PackageReference Include="SpawnDev.SIPSorcery" Version="10.0.23" />
 	</ItemGroup>
 
 	<ItemGroup>

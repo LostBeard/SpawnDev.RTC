@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.5.24 (2026-12-27)
+
+- **Fix (desktop): a busy connection lost packets.** A send at the wrong moment left two receive loops on one buffer, and from then on one packet was
+  written over another. With three threads sending, 800 to 1,600 of 20,000 packets were lost; now none. SpawnDev.SIPSorcery 10.0.22 -> 10.0.23.
+- **Fix (desktop): lost data channel packets are sent again after one timeout.** The timeout doubled for every lost chunk instead of once, so four
+  lost chunks took 1, 3, 7 and 15 seconds, and a connection could be given up as unresponsive in the meantime.
+- **Fix (desktop): the first message of a data channel is no longer lost** when a later one overtakes it.
+- **Fix (desktop): a connection whose peer left first ends its send thread.** It kept one for the life of the process.
+- SpawnDev.SpawnJS.Cryptography 2.1.2 -> 2.2.3.
+
 ## 2.5.23 (2026-12-25)
 
 - **`RtcPeerConnectionRoomHandler` closes the connections of offers that nobody answers**, after `OfferLifetime` (50 s, as long as the tracker client
