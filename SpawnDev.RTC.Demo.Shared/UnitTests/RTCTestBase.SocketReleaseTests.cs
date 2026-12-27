@@ -137,24 +137,49 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
         }
 
         /// <summary>
-        /// 30 connect / close cycles do not leave UDP endpoints behind: the machine's UDP listener count afterwards is within a small
-        /// margin of before (other processes may open a few), not up by two or more per connection.
+        /// 30 connect / close cycles do not leave UDP endpoints behind. On Windows only this process's are counted: the count of the whole
+        /// machine rose by 38 in a run beside the browser half of the tests, without a leak. Elsewhere it is the machine's count, with room
+        /// for what other processes open.
         /// </summary>
         [TestMethod(Timeout = 300_000)]
         public async Task PeerConnection_ManyCycles_NoUdpEndpointsLeftBehind()
         {
             if (OperatingSystem.IsBrowser()) return;
-            static int Udp() => System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().GetActiveUdpListeners().Length;
+            var own = OperatingSystem.IsWindows();
+            int Udp() => own ? OwnUdpEndpoints() : System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().GetActiveUdpListeners().Length;
             const int cycles = 30;
+            var margin = own ? 4 : cycles - 1;
             var before = Udp();
             for (int i = 0; i < cycles; i++)
             {
                 var (a, b, _, _) = await OpenPerfChannelAsync();
+                if (own && i == 0) Must(Udp() >= 2, "two open connections show fewer than two UDP endpoints: the count does not work");
                 a.Close(); b.Close(); a.Dispose(); b.Dispose();
             }
             await Task.Delay(1000);
             var after = Udp();
-            Must(after - before < cycles, $"{after - before} more UDP endpoints after {cycles} connect/close cycles (before {before}, after {after}): closed connections keep their sockets");
+            Must(after - before <= margin, $"{after - before} more UDP endpoints after {cycles} connect/close cycles (before {before}, after {after}): closed connections keep their sockets");
+        }
+
+        [System.Runtime.InteropServices.DllImport("iphlpapi.dll")]
+        private static extern int GetExtendedUdpTable(byte[]? table, ref int size, int order, int family, int tableClass, int reserved);
+
+        /// <summary>The UDP endpoints of this process, IPv4 and IPv6 (Windows).</summary>
+        private static int OwnUdpEndpoints()
+        {
+            int count = 0;
+            foreach (var (family, rowSize, pidAt) in new[] { (2, 12, 8), (23, 28, 24) })
+            {
+                int size = 0, error;
+                byte[]? table = null;
+                // 122: the table grew since its size was asked for.
+                while ((error = GetExtendedUdpTable(table, ref size, 0, family, 1, 0)) == 122) table = new byte[size += 1024];
+                if (error != 0 || table == null) throw new Exception($"GetExtendedUdpTable failed with error {error}");
+                int rows = BitConverter.ToInt32(table, 0);
+                for (int i = 0; i < rows; i++)
+                    if (BitConverter.ToInt32(table, 4 + i * rowSize + pidAt) == Environment.ProcessId) count++;
+            }
+            return count;
         }
     }
 }
