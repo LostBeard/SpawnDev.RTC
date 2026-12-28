@@ -1,0 +1,18 @@
+# SpawnDev.RTC: plans
+
+What TJ asked for, with date and state. Read it at the start of a session, add a new wish the same day (also small ones and "not now"), go through it before each release.
+Collected on 2026-12-28 from TJ's messages on this PC since 2026-11-27 and from the exported sessions in `_sessions` (from 2026-09-08). Wishes given on another PC
+or before that may be missing: add them when they turn up. Technical plans are in `Plans/`.
+
+| Date | Wish | State |
+|---|---|---|
+| 09-08 | A fault in SIPSorcery is ours to fix: we use our own fork | Stays a rule |
+| 09-08 | SpawnWear, SpawnDev.Reachy and Gemineachy use this library too: think of them when it changes | Stays a rule |
+| 12-01 | Short release notes in the packages | Done, stays a rule |
+| 12-01 | Change the hub's TURN secret | Done; it is on the server only, not in git |
+| 12-07 | Handle the pull request for partial seeds (BEP 21), with care | Done, merged, 2.5.13 |
+| 12-13 | Fix the security advisory (CVE-2026-136568) | Done, 2.5.16 |
+| 12-14 | README: BrowserStack's logo is hard to read on a dark page; say how BrowserStack helps us | Done |
+| 12-14 | Test peer to peer connections with BrowserStack: devices that are not on our network | Done, routes in the README |
+| 12-14 | Run browser unit tests on BrowserStack, to test Macs and to free our own PCs | **Open** here: only connections are tested there, not the test suite |
+| 12-24 | Every SpawnDev package on nuget.org carries the SpawnDev icon (the current one is in SpawnDev.ILGPU) | Done |
