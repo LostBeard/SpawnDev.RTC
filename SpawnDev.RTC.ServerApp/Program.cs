@@ -14,7 +14,9 @@ using System.Net;
 //                                              (abuse protection for public signaling).
 //   RTC__HttpTracker__Enabled                  Also answer BitTorrent clients over HTTP (GET /announce
 //                                              and /scrape). Behind a proxy it must send X-Forwarded-For.
-//   RTC__HttpTracker__AnnounceIntervalSeconds  How often those clients come back (default 600).
+//   RTC__HttpTracker__AnnounceIntervalSeconds  How often HTTP and UDP clients come back (default 600).
+//   RTC__UdpTracker__Port                      Also answer BitTorrent clients over UDP on this port
+//                                              (6969 is usual; unset or 0 = off).
 //   RTC__StunTurn__Enabled                     Run an embedded STUN/TURN server.
 //   RTC__StunTurn__Port                        UDP port (default 3478).
 //   RTC__StunTurn__ListenAddress               IP to bind (default 0.0.0.0).
@@ -81,6 +83,8 @@ var app = builder.Build();
 app.UseForwardedHeaders();
 app.UseWebSockets();
 var tracker = app.UseRtcSignaling(announcePath, trackerOptions);
+var udpTrackerPort = builder.Configuration.GetValue("RTC:UdpTracker:Port", 0);
+if (udpTrackerPort > 0) app.UseRtcUdpTracker(tracker, udpTrackerPort);
 
 // Optional embedded STUN/TURN server. Constructed inline (rather than via
 // AddRtcStunTurn) so the tracker-gated resolver can close over the tracker
@@ -148,6 +152,7 @@ app.MapGet("/", () => new
     endpoints = new
     {
         announce = announcePath + (trackerOptions.HttpTracker ? " (WebSocket and HTTP)" : " (WebSocket)"),
+        udpTrackerPort = udpTrackerPort > 0 ? udpTrackerPort : (int?)null,
         stats = "/stats",
         health = "/health",
     },
@@ -176,6 +181,7 @@ app.MapGet("/stats", () => new
 
 Console.WriteLine($"SpawnDev.RTC.ServerApp {version} - WebTorrent-compatible signaling server");
 Console.WriteLine($"  Announce: {announcePath} (WebSocket{(trackerOptions.HttpTracker ? " and HTTP" : "")})");
+if (udpTrackerPort > 0) Console.WriteLine($"  Announce: udp port {udpTrackerPort}");
 Console.WriteLine($"  Health:   /health");
 Console.WriteLine($"  Stats:    /stats");
 if (trackerOptions.AllowedOrigins is { Count: > 0 } allowList)

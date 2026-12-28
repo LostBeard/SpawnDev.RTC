@@ -14,14 +14,14 @@ namespace SpawnDev.RTC.Server;
 // a browser cannot be reached at an address and a port, and a TCP client takes no WebRTC offer.
 public sealed partial class TrackerSignalingServer
 {
-    private const int DefaultPeersPerAnnounce = 50;
+    internal const int DefaultPeersPerAnnounce = 50;
 
-    internal bool HasHttpTracker => _options.HttpTracker;
+    internal TrackerServerOptions Options => _options;
 
     private int _bitTorrentPeers;
     private long _nextSweep;
 
-    /// <summary>What an announce over HTTP is answered with.</summary>
+    /// <summary>What an announce over HTTP or UDP is answered with.</summary>
     internal readonly record struct BitTorrentAnnounceResult(string? Failure, int Complete, int Incomplete, int Downloaders, BitTorrentPeer[] Peers);
 
     private async Task HandleHttpAnnounceAsync(HttpContext context)
@@ -103,8 +103,9 @@ public sealed partial class TrackerSignalingServer
     }
 
     /// <summary>Takes one announce of a BitTorrent client into its room and picks peers for it. Port 0 (it does not listen) is answered
-    /// but not registered, because nobody could reach it.</summary>
-    internal BitTorrentAnnounceResult AnnounceBitTorrent(string key, IPEndPoint endPoint, string peerId, string? announceEvent, long? left, int wanted)
+    /// but not registered, because nobody could reach it. <paramref name="family"/>: only peers with such an address.</summary>
+    internal BitTorrentAnnounceResult AnnounceBitTorrent(string key, IPEndPoint endPoint, string peerId, string? announceEvent, long? left, int wanted,
+        AddressFamily? family = null)
     {
         SweepBitTorrentPeers();
         SignalingRoomInfo? room;
@@ -149,18 +150,18 @@ public sealed partial class TrackerSignalingServer
             }
         }
         return new BitTorrentAnnounceResult(null, room.SeederCount, room.LeechCount, room.DownloaderCount,
-            PickBitTorrentPeers(room, endPoint, Math.Min(wanted, _options.MaxPeersPerAnnounce)));
+            PickBitTorrentPeers(room, endPoint, family, Math.Min(wanted, _options.MaxPeersPerAnnounce)));
     }
 
     // Any `count` of the room's peers with the same chance for each, without the one that asks.
-    private static BitTorrentPeer[] PickBitTorrentPeers(SignalingRoomInfo room, IPEndPoint self, int count)
+    private static BitTorrentPeer[] PickBitTorrentPeers(SignalingRoomInfo room, IPEndPoint self, AddressFamily? family, int count)
     {
         if (count <= 0) return [];
         var picked = new List<BitTorrentPeer>(Math.Min(count, 64));
         var seen = 0;
         foreach (var (endPoint, peer) in room.BitTorrentPeers)
         {
-            if (endPoint.Equals(self)) continue;
+            if (endPoint.Equals(self) || family != null && endPoint.AddressFamily != family) continue;
             seen++;
             if (picked.Count < count) picked.Add(peer);
             else if (Random.Shared.Next(seen) is var i && i < count) picked[i] = peer;
@@ -265,19 +266,24 @@ public sealed partial class TrackerSignalingServer
     // BEP 23 / BEP 7: address and port of each peer of one family, one after the other (6 or 18 bytes each).
     private static byte[] Compact(BitTorrentPeer[] peers, AddressFamily family)
     {
-        var addressBytes = family == AddressFamily.InterNetwork ? 4 : 16;
         var count = 0;
         foreach (var peer in peers) if (peer.EndPoint.AddressFamily == family) count++;
-        var bytes = new byte[count * (addressBytes + 2)];
-        var rest = bytes.AsSpan();
+        var bytes = new byte[count * (family == AddressFamily.InterNetwork ? 6 : 18)];
+        WriteCompact(peers, family, bytes);
+        return bytes;
+    }
+
+    internal static int WriteCompact(BitTorrentPeer[] peers, AddressFamily family, Span<byte> output)
+    {
+        var written = 0;
         foreach (var peer in peers)
         {
             if (peer.EndPoint.AddressFamily != family) continue;
-            peer.EndPoint.Address.TryWriteBytes(rest, out _);
-            BinaryPrimitives.WriteUInt16BigEndian(rest[addressBytes..], (ushort)peer.EndPoint.Port);
-            rest = rest[(addressBytes + 2)..];
+            peer.EndPoint.Address.TryWriteBytes(output[written..], out var addressBytes);
+            BinaryPrimitives.WriteUInt16BigEndian(output[(written + addressBytes)..], (ushort)peer.EndPoint.Port);
+            written += addressBytes + 2;
         }
-        return bytes;
+        return written;
     }
 
     // A failure is a 200 as well: clients read the reason from the body.

@@ -50,13 +50,13 @@ public sealed class TrackerServerOptions
     public bool HttpTracker { get; set; }
 
     /// <summary>
-    /// How often BitTorrent clients that announce over HTTP shall come back (seconds). Their connections do not go through the tracker,
+    /// How often BitTorrent clients that announce over HTTP or UDP shall come back (seconds). Their connections do not go through the tracker,
     /// so this can be much longer than <see cref="AnnounceIntervalSeconds"/>. Default 600, as in the bittorrent-tracker reference.
     /// </summary>
     public int BitTorrentAnnounceIntervalSeconds { get; set; } = 600;
 
     /// <summary>
-    /// A BitTorrent client that has not announced over HTTP for this long is gone. Default = 2x
+    /// A BitTorrent client that has not announced over HTTP or UDP for this long is gone. Default = 2x
     /// <see cref="BitTorrentAnnounceIntervalSeconds"/>; keep it above that interval.
     /// </summary>
     public int BitTorrentPeerTimeoutSeconds

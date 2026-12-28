@@ -187,7 +187,7 @@ curl https://tracker.example.com/stats
 
 It does not name the rooms: whoever knows the key of a room can join it.
 
-## BitTorrent clients over HTTP
+## BitTorrent clients over HTTP and UDP
 
 qBittorrent, Transmission and other BitTorrent programs do not speak WebSocket. Set `RTC__HttpTracker__Enabled=true`
 (in code: `TrackerServerOptions.HttpTracker = true`) and the same `/announce` address also answers them over HTTP, and `/scrape` tells
@@ -197,8 +197,10 @@ the counts of a torrent. The tracker address for such a client is `https://track
 - WebSocket and HTTP clients of one torrent are counted together but not introduced to each other: a browser cannot be reached at an
   address and a port, and a TCP client takes no WebRTC offer. A client that speaks both, such as SpawnDev.WebTorrent on the desktop, connects the two sides.
 - `/scrape` answers only for the info hashes it is given. It never lists the torrents, because whoever knows the key of a room can join it.
+- The address inside a request is ignored, over HTTP and UDP: a client is registered with the address it really has.
 - These clients come back every 600 seconds (`RTC__HttpTracker__AnnounceIntervalSeconds`) and are forgotten after twice that time.
-- UDP trackers (`udp://`) are not supported yet.
+- **UDP:** `RTC__UdpTracker__Port=6969` (in code: `app.UseRtcUdpTracker(tracker, 6969)`) answers `udp://tracker.example.com:6969` with the same
+  torrents. No reverse proxy is involved, so open that UDP port in the firewall and forward it to the server.
 
 ## Clients
 

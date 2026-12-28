@@ -4,6 +4,7 @@
 
 - **New (SpawnDev.RTC.Server): the tracker also answers BitTorrent clients over HTTP** (`TrackerServerOptions.HttpTracker`, in the ServerApp
   `RTC__HttpTracker__Enabled=true`; off by default): announce with compact IPv4 and IPv6 peers, partial seeds, and scrape. See `Docs/run-a-tracker.md`.
+- **New (SpawnDev.RTC.Server): and over UDP** (BEP 15; `app.UseRtcUdpTracker(tracker, 6969)`, in the ServerApp `RTC__UdpTracker__Port=6969`; off by default).
 - **Fix (SpawnDev.RTC.Server): a peer that announced in the moment its room was removed as empty could not be found until its next announce.**
 - **Security (SpawnDev.RTC.ServerApp): `/stats` no longer shows the keys of the rooms.** Whoever knows a key can join that room, and the page
   is open to everyone. It still counts the peers, seeders and leechers of each room. If you run your own tracker, update it.

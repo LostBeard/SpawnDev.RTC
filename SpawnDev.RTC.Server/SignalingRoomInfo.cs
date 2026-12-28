@@ -21,7 +21,7 @@ public sealed class SignalingRoomInfo
     /// </summary>
     public ConcurrentDictionary<string, SignalingPeer> Peers { get; } = new();
 
-    /// <summary>BitTorrent clients that announced over HTTP (<see cref="TrackerServerOptions.HttpTracker"/>), keyed by address and port.
+    /// <summary>BitTorrent clients that announced over HTTP (<see cref="TrackerServerOptions.HttpTracker"/>) or UDP (<see cref="UdpTracker"/>), keyed by address and port.
     /// Thread-safe. The counts below include them.</summary>
     public ConcurrentDictionary<IPEndPoint, BitTorrentPeer> BitTorrentPeers { get; } = new();
 

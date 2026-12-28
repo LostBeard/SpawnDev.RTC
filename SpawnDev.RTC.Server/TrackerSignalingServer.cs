@@ -64,7 +64,7 @@ public sealed partial class TrackerSignalingServer
     /// <summary>Active rooms keyed by 20-byte wire room key.</summary>
     public IReadOnlyDictionary<string, SignalingRoomInfo> Rooms => _rooms;
 
-    /// <summary>Total peers across all rooms, BitTorrent clients that announced over HTTP included.</summary>
+    /// <summary>Total peers across all rooms, BitTorrent clients that announced over HTTP or UDP included.</summary>
     public int TotalPeers => _rooms.Values.Sum(r => r.Peers.Count + r.BitTorrentPeers.Count);
 
     /// <summary>
@@ -73,7 +73,7 @@ public sealed partial class TrackerSignalingServer
     /// a <see cref="StunTurnServerOptions.ResolveHmacKey"/> delegate can check
     /// this before issuing a TURN allocation, so only clients that have first
     /// established a signaling session get relay access. A BitTorrent client that
-    /// announced over HTTP does not count: anyone can claim any id there.
+    /// announced over HTTP or UDP does not count: anyone can claim any id there.
     /// </summary>
     public bool IsPeerConnected(string peerId)
     {

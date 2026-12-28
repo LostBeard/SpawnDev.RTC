@@ -3,7 +3,7 @@ using System.Net;
 namespace SpawnDev.RTC.Server;
 
 /// <summary>
-/// A BitTorrent client that announced over HTTP (BEP 3): it is reached at an address and a port, not over a WebSocket.
+/// A BitTorrent client that announced over HTTP (BEP 3) or UDP (BEP 15): it is reached at an address and a port, not over a WebSocket.
 /// One per address and port in a room.
 /// </summary>
 public sealed class BitTorrentPeer
