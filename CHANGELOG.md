@@ -1,7 +1,9 @@
 # Changelog
 
-## 2.5.25 (unreleased)
+## 2.5.25 (2026-12-28)
 
+- **Security (desktop): one malformed acknowledgement from a connected peer could stop a data channel connection for good, with one processor core at full load.**
+  Such an acknowledgement is ignored now. Browsers are not affected.
 - **Fix (desktop): data channels used only a small part of the line** when acknowledgements came close together, as they do
   over Wi-Fi. SpawnDev.SIPSorcery 10.0.23 -> 10.0.24. Between two connections on one computer 26 -> 37 MB/s. On a simulated line 6 MB take 0.05 s instead of 0.7 s (LAN), 1.5 s
   instead of 69 s (Wi-Fi, 50 ms) and 5.3 s instead of 11 s (10 Mbit/s with a full queue). `X_SctpMaxBurst` is no longer needed.
