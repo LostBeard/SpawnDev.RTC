@@ -6,6 +6,7 @@ or before that may be missing: add them when they turn up. Technical plans are i
 
 | Date | Wish | State |
 |---|---|---|
+| 12-28 | **Current priority: BrainSpawn and the stack it runs on, then SpawnGen.** "UI, ML, P2P, it has to be professional and jaw droppingly powerful"; best performance, second only to quality; nothing sloppy; no Python, no native dependencies such as llama.cpp | **Open, comes first** |
 | 09-08 | A fault in SIPSorcery is ours to fix: we use our own fork | Stays a rule |
 | 09-08 | SpawnWear, SpawnDev.Reachy and Gemineachy use this library too: think of them when it changes | Stays a rule |
 | 12-01 | Short release notes in the packages | Done, stays a rule |
