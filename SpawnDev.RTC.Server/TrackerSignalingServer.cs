@@ -23,7 +23,7 @@ namespace SpawnDev.RTC.Server;
 /// and a <see cref="SpawnDev.RTC.Signaling.RoomKey"/> can meet peers here
 /// with zero WebTorrent references.
 /// </remarks>
-public sealed class TrackerSignalingServer
+public sealed partial class TrackerSignalingServer
 {
     private readonly ConcurrentDictionary<string, SignalingRoomInfo> _rooms = new();
     private readonly TrackerServerOptions _options;
@@ -64,15 +64,16 @@ public sealed class TrackerSignalingServer
     /// <summary>Active rooms keyed by 20-byte wire room key.</summary>
     public IReadOnlyDictionary<string, SignalingRoomInfo> Rooms => _rooms;
 
-    /// <summary>Total peers across all rooms.</summary>
-    public int TotalPeers => _rooms.Values.Sum(r => r.Peers.Count);
+    /// <summary>Total peers across all rooms, BitTorrent clients that announced over HTTP included.</summary>
+    public int TotalPeers => _rooms.Values.Sum(r => r.Peers.Count + r.BitTorrentPeers.Count);
 
     /// <summary>
     /// True if a peer with the given <paramref name="peerId"/> is currently
     /// connected (announced in at least one room). Enables tracker-gated TURN:
     /// a <see cref="StunTurnServerOptions.ResolveHmacKey"/> delegate can check
     /// this before issuing a TURN allocation, so only clients that have first
-    /// established a signaling session get relay access.
+    /// established a signaling session get relay access. A BitTorrent client that
+    /// announced over HTTP does not count: anyone can claim any id there.
     /// </summary>
     public bool IsPeerConnected(string peerId)
     {
@@ -101,7 +102,8 @@ public sealed class TrackerSignalingServer
     }
 
     /// <summary>
-    /// Handle one WebSocket connection. Call from an ASP.NET Core endpoint that
+    /// Handle one WebSocket connection, or one <c>GET</c> of a BitTorrent client when
+    /// <see cref="TrackerServerOptions.HttpTracker"/> is set. Call from an ASP.NET Core endpoint that
     /// has already accepted the upgrade (e.g. through <see cref="Extensions.SignalingAppBuilderExtensions.UseRtcSignaling(Microsoft.AspNetCore.Builder.IApplicationBuilder, string, TrackerSignalingServer)"/>).
     /// </summary>
     public async Task HandleWebSocketAsync(HttpContext context)
@@ -111,6 +113,11 @@ public sealed class TrackerSignalingServer
         Diag($"[{connId}] handler entry remote={remote} isWS={context.WebSockets.IsWebSocketRequest} origin='{context.Request.Headers.Origin}' ua='{context.Request.Headers.UserAgent}'");
         if (!context.WebSockets.IsWebSocketRequest)
         {
+            if (_options.HttpTracker)
+            {
+                await HandleHttpAnnounceAsync(context);
+                return;
+            }
             context.Response.StatusCode = 400;
             Diag($"[{connId}] not a WS request, returning 400");
             return;
@@ -178,8 +185,7 @@ public sealed class TrackerSignalingServer
             // the old one (often noticed much later) must not take it out of the room.
             foreach (var room in _rooms.Values)
                 room.Peers.TryRemove(new KeyValuePair<string, SignalingPeer>(peer.PeerId, peer));
-            foreach (var kvp in _rooms.Where(r => r.Value.Peers.IsEmpty).ToArray())
-                _rooms.TryRemove(kvp.Key, out _);
+            foreach (var room in _rooms.Values) RemoveRoomIfEmpty(room);
         }
     }
 
@@ -388,6 +394,13 @@ public sealed class TrackerSignalingServer
             peer.RoomStates[room.RoomKey] = state;
             peer.IsSeeder = state.IsSeeder;
             room.Peers[peer.PeerId] = peer;
+            // The room may have been removed as empty since it was looked up (see RemoveRoomIfEmpty).
+            while (!ReferenceEquals(_rooms.GetOrAdd(room.RoomKey, room), room))
+            {
+                room.Peers.TryRemove(new KeyValuePair<string, SignalingPeer>(peer.PeerId, peer));
+                room = _rooms.GetOrAdd(room.RoomKey, room);
+                room.Peers[peer.PeerId] = peer;
+            }
         }
 
         // Janitor: drop peers that have gone silent (stale LastAnnounce, or a socket no longer Open)

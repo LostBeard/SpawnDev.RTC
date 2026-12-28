@@ -42,6 +42,37 @@ public sealed class TrackerServerOptions
     public int MaxPeersPerAnnounce { get; set; } = 50;
 
     /// <summary>
+    /// Also answer BitTorrent clients that announce over plain HTTP (qBittorrent, Transmission, ...): <c>GET</c> on the announce path
+    /// (BEP 3) and on its <c>/scrape</c> sibling (BEP 48). Off by default: for WebRTC signaling alone it is not needed.
+    /// <para>Behind a reverse proxy the proxy has to pass on the client's address (<c>X-Forwarded-For</c>, and
+    /// <c>app.UseForwardedHeaders()</c> before the tracker). Otherwise all clients get the address of the proxy and cannot reach each other.</para>
+    /// </summary>
+    public bool HttpTracker { get; set; }
+
+    /// <summary>
+    /// How often BitTorrent clients that announce over HTTP shall come back (seconds). Their connections do not go through the tracker,
+    /// so this can be much longer than <see cref="AnnounceIntervalSeconds"/>. Default 600, as in the bittorrent-tracker reference.
+    /// </summary>
+    public int BitTorrentAnnounceIntervalSeconds { get; set; } = 600;
+
+    /// <summary>
+    /// A BitTorrent client that has not announced over HTTP for this long is gone. Default = 2x
+    /// <see cref="BitTorrentAnnounceIntervalSeconds"/>; keep it above that interval.
+    /// </summary>
+    public int BitTorrentPeerTimeoutSeconds
+    {
+        get => _bitTorrentPeerTimeoutSeconds ?? 2 * BitTorrentAnnounceIntervalSeconds;
+        set => _bitTorrentPeerTimeoutSeconds = value;
+    }
+    private int? _bitTorrentPeerTimeoutSeconds;
+
+    /// <summary>The most BitTorrent clients kept per room; one more replaces the one that has been silent longest.</summary>
+    public int MaxBitTorrentPeersPerRoom { get; set; } = 1000;
+
+    /// <summary>The most BitTorrent clients kept in all rooms together; further new ones are refused with a reason.</summary>
+    public int MaxBitTorrentPeers { get; set; } = 100_000;
+
+    /// <summary>
     /// Maximum WebSocket message size accepted from a peer (bytes). Messages above
     /// this limit are dropped without closing the connection.
     /// </summary>

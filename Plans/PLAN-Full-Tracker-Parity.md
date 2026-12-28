@@ -4,7 +4,11 @@
 
 **Last updated:** 2026-04-27
 **Status note (2026-12-09, Seven):** SpawnDev.RTC / RTC.Server are at **2.5.15** (suite 389/0/3 of 392, both lanes). 2.5.13 added BEP 21 partial-seed accounting (PR #1, jasminsehic; it goes beyond the JS reference, which treats `paused` as an update, keeps `complete` sticky and sends no `downloaders`); 2.5.14 and 2.5.15 fixed two `TrackerSignalingClient` announce races. Before that the work went into tracker-issued TURN credentials, TURN server hardening, ICE fixes and desktop throughput (see CHANGELOG.md and `Src/sipsorcery/CHANGELOG.md`). Live on hub.spawndev.com since 2026-12-09. This plan's own open items have NOT been re-reviewed since its last update: check each against the code before acting on it.
-**Current state:** WebSocket tracker shipped + parity-clean against JS reference (1.0.7-rc.1, six scenarios A-F PASS). HTTP and UDP server-side support absent (verified 2026-04-27 by source-grep + live `curl https://hub.spawndev.com:44365/announce?info_hash=...` returning HTTP 400). Closing this gap is the focus of this plan.
+**Status note (2026-12-28, Seven):** phase 3 (HTTP) is written, with tests in `DesktopHttpTrackerTests.cs`. Differences from this plan: the code is a
+part of `TrackerSignalingServer` (`TrackerSignalingServer.Http.cs`), not a handler of its own; the switch is `TrackerServerOptions.HttpTracker`
+(`RTC__HttpTracker__Enabled`); a scrape without `info_hash` is refused, because the keys of the rooms are not public. UDP (phase 4), the hub's switch and
+the tests with real clients (phase 6) are open.
+**Current state (2026-04-27):** WebSocket tracker shipped + parity-clean against JS reference (1.0.7-rc.1, six scenarios A-F PASS). HTTP and UDP server-side support absent (verified 2026-04-27 by source-grep + live `curl https://hub.spawndev.com:44365/announce?info_hash=...` returning HTTP 400). Closing this gap is the focus of this plan.
 
 ---
 

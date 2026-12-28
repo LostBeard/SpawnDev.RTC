@@ -187,6 +187,21 @@ curl https://tracker.example.com/stats
 
 It does not name the rooms: whoever knows the key of a room can join it.
 
+## BitTorrent clients over HTTP
+
+qBittorrent, Transmission and other BitTorrent programs do not speak WebSocket. Set `RTC__HttpTracker__Enabled=true`
+(in code: `TrackerServerOptions.HttpTracker = true`) and the same `/announce` address also answers them over HTTP, and `/scrape` tells
+the counts of a torrent. The tracker address for such a client is `https://tracker.example.com/announce`.
+
+- **Behind a reverse proxy** the proxy has to send `X-Forwarded-For`. Otherwise every client gets the proxy's address and none can reach another.
+- WebSocket and HTTP clients of one torrent are counted together but not introduced to each other: a browser cannot be reached at an
+  address and a port, and a TCP client takes no WebRTC offer. A client that speaks both, such as SpawnDev.WebTorrent on the desktop, connects the two sides.
+- `/scrape` answers only for the info hashes it is given. It never lists the torrents, because whoever knows the key of a room can join it.
+- These clients come back every 600 seconds (`RTC__HttpTracker__AnnounceIntervalSeconds`) and are forgotten after twice that time.
+- UDP trackers (`udp://`) are not supported yet.
+
+## Clients
+
 Point a WebTorrent client at your tracker:
 
 ```javascript

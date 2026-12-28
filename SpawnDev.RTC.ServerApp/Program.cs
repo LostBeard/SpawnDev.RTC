@@ -12,6 +12,9 @@ using System.Net;
 // Optional features (all disabled by default, enable via env-var or appsettings):
 //   RTC__AllowedOrigins                        Semicolon-separated Origin allowlist
 //                                              (abuse protection for public signaling).
+//   RTC__HttpTracker__Enabled                  Also answer BitTorrent clients over HTTP (GET /announce
+//                                              and /scrape). Behind a proxy it must send X-Forwarded-For.
+//   RTC__HttpTracker__AnnounceIntervalSeconds  How often those clients come back (default 600).
 //   RTC__StunTurn__Enabled                     Run an embedded STUN/TURN server.
 //   RTC__StunTurn__Port                        UDP port (default 3478).
 //   RTC__StunTurn__ListenAddress               IP to bind (default 0.0.0.0).
@@ -58,6 +61,8 @@ var trackerOptions = new TrackerServerOptions
     MaxPeersPerAnnounce = builder.Configuration.GetValue("RTC:MaxPeersPerAnnounce", 50),
     MaxMessageBytes = builder.Configuration.GetValue("RTC:MaxMessageBytes", 1_000_000),
     SendTimeoutMs = builder.Configuration.GetValue("RTC:SendTimeoutMs", 10_000),
+    HttpTracker = builder.Configuration.GetValue("RTC:HttpTracker:Enabled", false),
+    BitTorrentAnnounceIntervalSeconds = builder.Configuration.GetValue("RTC:HttpTracker:AnnounceIntervalSeconds", 600),
 };
 
 // Origin allowlist (semicolon-separated). When unset, no Origin check is performed.
@@ -142,7 +147,7 @@ app.MapGet("/", () => new
     originAllowlistEnabled = trackerOptions.AllowedOrigins is { Count: > 0 },
     endpoints = new
     {
-        announce = $"{announcePath} (WebSocket)",
+        announce = announcePath + (trackerOptions.HttpTracker ? " (WebSocket and HTTP)" : " (WebSocket)"),
         stats = "/stats",
         health = "/health",
     },
@@ -163,14 +168,14 @@ app.MapGet("/stats", () => new
     totalPeers = tracker.TotalPeers,
     roomDetails = tracker.Rooms.Select(r => new
     {
-        peers = r.Value.Peers.Count,
+        peers = r.Value.Peers.Count + r.Value.BitTorrentPeers.Count,
         seeders = r.Value.SeederCount,
         leechers = r.Value.LeechCount,
     }),
 });
 
 Console.WriteLine($"SpawnDev.RTC.ServerApp {version} - WebTorrent-compatible signaling server");
-Console.WriteLine($"  Announce: {announcePath} (WebSocket)");
+Console.WriteLine($"  Announce: {announcePath} (WebSocket{(trackerOptions.HttpTracker ? " and HTTP" : "")})");
 Console.WriteLine($"  Health:   /health");
 Console.WriteLine($"  Stats:    /stats");
 if (trackerOptions.AllowedOrigins is { Count: > 0 } allowList)

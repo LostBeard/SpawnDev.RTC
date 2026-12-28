@@ -28,7 +28,7 @@ public static class SignalingAppBuilderExtensions
         TrackerServerOptions? options = null)
     {
         var server = new TrackerSignalingServer(options);
-        app.Map(path, branch => branch.Run(server.HandleWebSocketAsync));
+        app.UseRtcSignaling(path, server);
         return server;
     }
 
@@ -43,6 +43,10 @@ public static class SignalingAppBuilderExtensions
         TrackerSignalingServer server)
     {
         app.Map(path, branch => branch.Run(server.HandleWebSocketAsync));
+        // BEP 48: clients find the scrape address by replacing "announce" after the last slash. No such name, no scrape.
+        var name = path.LastIndexOf('/') + 1;
+        if (server.HasHttpTracker && path.AsSpan(name).StartsWith("announce"))
+            app.Map(string.Concat(path.AsSpan(0, name), "scrape", path.AsSpan(name + "announce".Length)), branch => branch.Run(server.HandleHttpScrapeAsync));
         return app;
     }
 }
