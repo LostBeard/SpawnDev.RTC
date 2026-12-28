@@ -4,7 +4,7 @@
 		<TargetFramework>net10.0</TargetFramework>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
-		<Version>2.5.25</Version>
+		<Version>2.5.26-local.1</Version>
 		<PackageReleaseNotes>v2.5.25: desktop: security: a malformed acknowledgement can no longer stop a connection. Data channels use the line, many times faster on a LAN and over Wi-Fi, and a packet lost at the start of a connection no longer holds it up for seconds. Full history: CHANGELOG.md.</PackageReleaseNotes>
 		<GeneratePackageOnBuild>True</GeneratePackageOnBuild>
 		<GenerateDocumentationFile>true</GenerateDocumentationFile>
