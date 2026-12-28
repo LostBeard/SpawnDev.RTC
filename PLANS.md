@@ -17,3 +17,4 @@ or before that may be missing: add them when they turn up. Technical plans are i
 | 12-14 | Test peer to peer connections with BrowserStack: devices that are not on our network | Done, routes in the README |
 | 12-14 | Run browser unit tests on BrowserStack, to test Macs and to free our own PCs | **Open** here: only connections are tested there, not the test suite |
 | 12-24 | Every SpawnDev package on nuget.org carries the SpawnDev icon (the current one is in SpawnDev.ILGPU) | Done |
+| 12-28 | Keep the stats of every test run, so that drift in speed shows: "that is how we know when we are making things worse or better" (passed on by Worf) | Goes on: total and counts were kept, the times of the single tests since 12-28 (`_TestStats/durations`) |
