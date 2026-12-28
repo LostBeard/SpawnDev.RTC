@@ -182,8 +182,10 @@ curl https://tracker.example.com/health
 
 ```bash
 curl https://tracker.example.com/stats
-# {"rooms":2,"totalPeers":4,"roomDetails":[{"roomKey":"…","peers":2,"seeders":1,"leechers":1},…]}
+# {"rooms":2,"totalPeers":4,"roomDetails":[{"peers":2,"seeders":1,"leechers":1},…]}
 ```
+
+It does not name the rooms: whoever knows the key of a room can join it.
 
 Point a WebTorrent client at your tracker:
 

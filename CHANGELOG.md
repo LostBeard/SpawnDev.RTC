@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.5.26 (not released)
+
+- **Security (SpawnDev.RTC.ServerApp): `/stats` no longer shows the keys of the rooms.** Whoever knows a key can join that room, and the page
+  is open to everyone. It still counts the peers, seeders and leechers of each room. If you run your own tracker, update it.
+
 ## 2.5.25 (2026-12-28)
 
 - **Security (desktop): one malformed acknowledgement from a connected peer could stop a data channel connection for good, with one processor core at full load.**

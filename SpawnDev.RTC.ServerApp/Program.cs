@@ -156,15 +156,13 @@ app.MapGet("/health", () => Results.Ok(new
     peers = tracker.TotalPeers,
 }));
 
+// The key of a room is what lets a peer join it, so it is never shown here: only how many peers each room has.
 app.MapGet("/stats", () => new
 {
     rooms = tracker.Rooms.Count,
     totalPeers = tracker.TotalPeers,
     roomDetails = tracker.Rooms.Select(r => new
     {
-        // Room keys on the wire are 20 raw bytes; the server stores them as a
-        // latin1 string so we have to round-trip to bytes to hex-stringify.
-        roomKey = Convert.ToHexString(System.Text.Encoding.Latin1.GetBytes(r.Key)),
         peers = r.Value.Peers.Count,
         seeders = r.Value.SeederCount,
         leechers = r.Value.LeechCount,

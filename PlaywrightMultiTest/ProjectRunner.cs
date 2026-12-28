@@ -660,6 +660,11 @@ namespace PlaywrightMultiTest
                     if (tpEl.GetInt32() < 1) throw new Exception($"Expected >= 1 peer after announce, got: {statsJson}");
                     if (rdEl.ValueKind != System.Text.Json.JsonValueKind.Array) throw new Exception($"Expected roomDetails array, got: {statsJson}");
 
+                    // The key of a room is what lets a stranger join it: not in any of its forms.
+                    foreach (var form in new[] { room.ToHex(), room.ToWireString(), System.Text.Json.JsonSerializer.Serialize(room.ToWireString()).Trim('"') })
+                        if (statsJson.Contains(form, StringComparison.OrdinalIgnoreCase)) throw new Exception($"/stats shows the key of a room: {statsJson}");
+                    if (statsJson.Contains("roomKey", StringComparison.OrdinalIgnoreCase)) throw new Exception($"/stats has a roomKey field: {statsJson}");
+
                     // Each roomDetails entry must carry peers / seeders / leechers counts
                     foreach (var rd in rdEl.EnumerateArray())
                     {
