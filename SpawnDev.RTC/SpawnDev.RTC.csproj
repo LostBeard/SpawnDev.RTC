@@ -4,8 +4,8 @@
 		<TargetFramework>net10.0</TargetFramework>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
-		<Version>2.5.24</Version>
-		<PackageReleaseNotes>v2.5.24: desktop: a busy connection no longer loses packets, lost data channel packets are sent again after one timeout, and a connection whose peer left ends its send thread. SpawnJS.Cryptography 2.2.3.</PackageReleaseNotes>
+		<Version>2.5.25-local.1</Version>
+		<PackageReleaseNotes>v2.5.25: desktop: data channels use the line, many times faster on a LAN and over Wi-Fi, and a packet lost at the start of a connection no longer holds it up for seconds. Full history: CHANGELOG.md.</PackageReleaseNotes>
 		<GeneratePackageOnBuild>True</GeneratePackageOnBuild>
 		<GenerateDocumentationFile>true</GenerateDocumentationFile>
 		<EmbedAllSources>true</EmbedAllSources>
@@ -52,7 +52,7 @@
 		<ProjectReference Include="..\Src\sipsorcery\src\SIPSorcery\SIPSorcery.csproj" />
 	</ItemGroup>
 	<ItemGroup Condition="!Exists('$(MSBuildThisFileDirectory)..\Src\sipsorcery\src\SIPSorcery\SIPSorcery.csproj')">
-		<PackageReference Include="SpawnDev.SIPSorcery" Version="10.0.23" />
+		<PackageReference Include="SpawnDev.SIPSorcery" Version="10.0.24-local.1" />
 	</ItemGroup>
 
 	<ItemGroup>

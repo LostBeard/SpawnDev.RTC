@@ -79,9 +79,8 @@ namespace SpawnDev.RTC
         public bool X_UseRsaForDtlsCertificate { get; set; }
 
         /// <summary>
-        /// Desktop only: chunks the SCTP sender may send per burst (0 = the RFC default, 4). Data channel throughput is capped at about <c>MaxBurst * 1300 B / RTT</c>, so the default moves
-        /// only ~170 KB/s on a LAN with a 30 ms round trip (measured uploading audio to a Reachy Mini). 32 to 64 suits a peer on the same LAN; leave it for the public internet.
-        /// The browser ignores it (its native stack tunes itself). Not serialized.
+        /// Desktop only: chunks the SCTP sender may send for each acknowledgement (0 = the default, 4, as in browsers). There is no need to change it: up to 2.5.24 it limited
+        /// the throughput of data channels. The browser ignores it. Not serialized.
         /// </summary>
         [JsonIgnore]
         public int X_SctpMaxBurst { get; set; }
