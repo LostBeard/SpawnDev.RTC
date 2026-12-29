@@ -153,6 +153,12 @@ public sealed partial class TrackerSignalingServer
         var peer = new SignalingPeer(ws, context.Connection.RemoteIpAddress?.ToString() ?? "unknown");
         peer.ConnId = connId;
 
+        // A server that stops tells its clients, or the host waits for them until its shutdown timeout (30 s): the hub was away that much longer with every
+        // update, and meanwhile its clients still met each other through it while its TURN server was gone already.
+        var stopping = context.RequestServices?.GetService(typeof(Microsoft.Extensions.Hosting.IHostApplicationLifetime)) is Microsoft.Extensions.Hosting.IHostApplicationLifetime host
+            ? host.ApplicationStopping : CancellationToken.None;
+        using var stop = stopping.UnsafeRegister(_ => _ = GoAwayAsync(peer), null);
+
         try
         {
             await ReceiveLoopAsync(peer);
@@ -522,6 +528,21 @@ public sealed partial class TrackerSignalingServer
                 Diag($"evicted stale peer {p.PeerId} lastAnnounce={p.LastAnnounce:HH:mm:ss} state={p.WebSocket.State}");
             }
         }
+    }
+
+    /// <summary>Closes a connection because the server stops: 1001, and an end after a second for a client that does not answer.</summary>
+    private static async Task GoAwayAsync(SignalingPeer peer)
+    {
+        try
+        {
+            using var limit = new CancellationTokenSource(1_000);
+            await peer.SendLock.WaitAsync(limit.Token);   // one send at a time
+            try { await peer.WebSocket.CloseOutputAsync(WebSocketCloseStatus.EndpointUnavailable, "the server stops", limit.Token); }
+            finally { peer.SendLock.Release(); }
+            await Task.Delay(1_000);   // the receive loop ends with the client's answer
+        }
+        catch { }
+        try { peer.WebSocket.Abort(); } catch { }   // nothing happens to one that has ended
     }
 
     private async Task SendTextAsync(SignalingPeer peer, string text)

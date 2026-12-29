@@ -15,7 +15,7 @@ namespace SpawnDev.RTC.Signaling;
 /// Port of <c>SpawnDev.WebTorrent.WebSocketTracker</c> with the SimplePeer coupling
 /// removed: offer generation, offer handling, and answer routing all go through the
 /// caller-supplied <see cref="ISignalingRoomHandler"/>. The protocol math (binary-string
-/// encoding, numwant caps, exponential reconnect backoff, shared socket pool) is
+/// encoding, numwant caps, shared socket pool) is
 /// preserved bit-for-bit so this client interoperates with the same tracker universe.
 /// </summary>
 public sealed class TrackerSignalingClient : ISignalingClient
@@ -23,9 +23,9 @@ public sealed class TrackerSignalingClient : ISignalingClient
     // ========================
     // WIRE CONSTANTS (match bittorrent-tracker)
     // ========================
-    public const int ReconnectMinimum = 10_000;
-    public const int ReconnectMaximum = 3_600_000;     // 1 hour
-    public const int ReconnectVariance = 300_000;       // 5 min
+    public const int ReconnectMinimum = 10_000;         // of the JS client; this one is quicker, see ReconnectDelayMs
+    public const int ReconnectMaximum = 3_600_000;     // 1 hour, for a tracker that never worked
+    public const int ReconnectVariance = 300_000;       // of the JS client, not used here
     public const int OfferTimeout = 50_000;             // 50s
     public const int DefaultAnnounceInterval = 120_000; // 120s
     // JS bittorrent-tracker reference (lib/client/websocket-tracker.js:61) hard-caps
@@ -825,7 +825,7 @@ public sealed class TrackerSignalingClient : ISignalingClient
         {
             _connected = false;
             // A tracker that accepts and drops at once must not be retried at the fast rate forever.
-            if (Environment.TickCount64 - _connectedAt < StableConnectionMs) Retries = _retriesBeforeConnect;
+            if (Environment.TickCount64 - _connectedAt < StableConnectionMs) Retries = _retriesBeforeConnect; else _known = true;
             if (_ready.Task.IsCompleted) _ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             OnDisconnected?.Invoke();
         }
@@ -836,28 +836,37 @@ public sealed class TrackerSignalingClient : ISignalingClient
     // ========================
     // RECONNECT
     // ========================
-    // The first two attempts are quick; from the third on, the JS bittorrent-tracker backoff (20 s doubling, plus up to 5 min of
-    // random spread). JS uses that from the first attempt, so one dropped socket hid a live peer from every newcomer for up to
-    // 5.5 minutes (2026-12-15: a seeder cut off by the tracker took 2.5 min to come back). The spread protects a tracker that
-    // is down or restarting; a few seconds of it is enough for the first tries.
+    // A tracker that restarts is away for a minute, and until this client is back no peer finds it. The JS bittorrent-tracker waits 20 s doubling, plus up
+    // to 5 min of spread, from the first attempt on: one dropped socket hid a live peer for up to 5.5 minutes (2026-12-15), and with the first two
+    // attempts made quick, a hub that was away for 40 s still cost its devices minutes (2026-12-29: two of two phones not back after 3 min).
+    // So: at most 40 s between attempts for the first quarter of an hour, then at most 5 min (7.5 with the spread). A tracker that never held a
+    // connection may be dead for good, as many public ones are: about 2 min of quick attempts, then doubling up to an hour.
     private const int StableConnectionMs = 30_000;
     private int _retriesBeforeConnect;
     private long _connectedAt;
 
+    private bool _known; // the tracker has held a connection of this client for StableConnectionMs
+
     /// <summary>Delay before reconnect attempt <paramref name="attempt"/> (1 = first after a drop), in ms.</summary>
-    internal static int ReconnectDelayMs(int attempt) => attempt switch
+    /// <param name="known">The tracker has worked for this client before.</param>
+    internal static int ReconnectDelayMs(int attempt, bool known)
     {
-        <= 1 => 1_000 + RandomNumberGenerator.GetInt32(4_000),
-        2 => ReconnectMinimum + RandomNumberGenerator.GetInt32(ReconnectMinimum),
-        _ => RandomNumberGenerator.GetInt32(ReconnectVariance) + (int)Math.Min(Math.Pow(2, attempt - 2) * ReconnectMinimum, ReconnectMaximum),
-    };
+        static int Spread(double from, double to) => RandomNumberGenerator.GetInt32((int)from, (int)to);
+        var quick = known ? 30 : 6;
+        if (attempt <= 1) return Spread(1_000, 5_000);
+        if (attempt == 2) return Spread(5_000, 10_000);
+        if (attempt == 3) return Spread(10_000, 20_000);
+        if (attempt <= quick) return Spread(20_000, 40_000);
+        var from = Math.Min(60_000 * Math.Pow(2, attempt - quick - 1), known ? 300_000 : ReconnectMaximum);
+        return Spread(from, from * 1.5);
+    }
 
     private void StartReconnectTimer(bool atOnce = false)
     {
         if (Destroyed) return;
         Retries++;
         int ms = atOnce ? 0 : ReconnectDelayOverride is { } fixedDelay ? (int)fixedDelay.TotalMilliseconds :
-                 ReconnectDelayMs(Retries);
+                 ReconnectDelayMs(Retries, _known);
 
         Reconnecting = true;
         _reconnectTimer?.Dispose();

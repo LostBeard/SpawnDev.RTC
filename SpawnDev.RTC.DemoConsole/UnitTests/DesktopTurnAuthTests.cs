@@ -1243,17 +1243,22 @@ namespace SpawnDev.RTC.DemoConsole.UnitTests
         }
 
         /// <summary>
-        /// A dropped tracker socket comes back within seconds: the first two attempts are quick, the long JS backoff (20 s doubling plus
-        /// up to 5 min of spread) starts at the third. Until it is back, no new peer can find this one.
+        /// A dropped tracker socket comes back within seconds, and a tracker that was away for some minutes has its clients back within 40 s. The JS backoff
+        /// (up to 5 min of spread) left two of two phones without the hub for minutes after it had been away for 40 s (2026-12-29).
         /// </summary>
         [TestMethod(Timeout = 90000)]
         public async Task TrackerSignalingClient_DroppedSocket_ReconnectsWithinSeconds()
         {
             for (int i = 0; i < 200; i++)
             {
-                var (first, second, third) = (SpawnDev.RTC.Signaling.TrackerSignalingClient.ReconnectDelayMs(1), SpawnDev.RTC.Signaling.TrackerSignalingClient.ReconnectDelayMs(2), SpawnDev.RTC.Signaling.TrackerSignalingClient.ReconnectDelayMs(3));
-                Expect(first is >= 1_000 and <= 5_000 && second is >= 10_000 and <= 20_000 && third is >= 20_000 and <= 320_000, $"reconnect delays {first} / {second} / {third} ms");
-                Expect(SpawnDev.RTC.Signaling.TrackerSignalingClient.ReconnectDelayMs(40) is >= 3_600_000 and <= 3_900_000, "the backoff must be capped at an hour (plus the spread)");
+                static int Delay(int attempt, bool known) => SpawnDev.RTC.Signaling.TrackerSignalingClient.ReconnectDelayMs(attempt, known);
+                foreach (var known in new[] { true, false })
+                {
+                    Expect(Delay(1, known) is >= 1_000 and <= 5_000 && Delay(2, known) is >= 5_000 and <= 10_000 && Delay(3, known) is >= 10_000 and <= 20_000, "the first three attempts come within 35 s");
+                    for (int n = 4; n <= (known ? 30 : 6); n++) Expect(Delay(n, known) is >= 20_000 and <= 40_000, $"attempt {n} (known {known}) comes after {Delay(n, known)} ms");
+                }
+                Expect(Delay(1000, true) is >= 300_000 and <= 450_000, "a tracker that worked before is asked every 5 to 7.5 min at least");
+                Expect(Delay(7, false) is >= 60_000 and <= 90_000 && Delay(1000, false) is >= 3_600_000 and <= 5_400_000, "one that never worked is left alone more and more");
             }
 
             var httpPort = GetFreeTcpPort();
@@ -1282,6 +1287,31 @@ namespace SpawnDev.RTC.DemoConsole.UnitTests
                 await client.DisposeAsync();
                 if (app2 != null) { await app2.StopAsync(); await app2.DisposeAsync(); }
             }
+        }
+
+        /// <summary>
+        /// A server that stops closes its clients' sockets at once. The host used to wait 30 s for them with each update of the hub, and they met each other
+        /// through a server whose TURN was gone already.
+        /// </summary>
+        [TestMethod(Timeout = 60000)]
+        public async Task TrackerServer_Stops_WithoutWaitingForItsClients()
+        {
+            var httpPort = GetFreeTcpPort();
+            await using var app = BuildSignalingApp(httpPort, allowedOrigins: null, _ => { });
+            await app.StartAsync();
+            var url = $"ws://127.0.0.1:{httpPort}/announce";
+            await using var client = new SpawnDev.RTC.Signaling.TrackerSignalingClient(url, RandomNumberGenerator.GetBytes(20));
+            await client.AnnounceAsync(SpawnDev.RTC.Signaling.RoomKey.FromBytes(RandomNumberGenerator.GetBytes(20)), new SpawnDev.RTC.Signaling.AnnounceOptions { Event = "started", NumWant = 0 });
+            for (int i = 0; i < 200 && !client.IsConnected; i++) await Task.Delay(25);
+            Expect(client.IsConnected, "fixture: the client did not connect");
+            using var silent = new System.Net.WebSockets.ClientWebSocket();   // never reads, so it never answers the close
+            await silent.ConnectAsync(new Uri(url), CancellationToken.None);
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            await app.StopAsync();
+            Expect(sw.Elapsed < TimeSpan.FromSeconds(5), $"the server took {sw.Elapsed.TotalSeconds:0.0} s to stop");
+            for (int i = 0; i < 80 && client.IsConnected; i++) await Task.Delay(25);
+            Expect(!client.IsConnected, "the client did not notice that the server stopped");
+            Console.WriteLine($"stopped after {sw.Elapsed.TotalSeconds:0.0} s");
         }
 
         /// <summary>
