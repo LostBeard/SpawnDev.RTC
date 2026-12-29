@@ -4,8 +4,8 @@
 		<TargetFramework>net10.0</TargetFramework>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
-		<Version>2.5.21</Version>
-		<PackageReleaseNotes>v2.5.21: a peer that reconnected stays in its rooms when its old socket ends. Full history: CHANGELOG.md.</PackageReleaseNotes>
+		<Version>2.5.26</Version>
+		<PackageReleaseNotes>v2.5.26: the tracker can also answer BitTorrent clients over HTTP and UDP (off by default). Full history: CHANGELOG.md.</PackageReleaseNotes>
 		<GeneratePackageOnBuild>True</GeneratePackageOnBuild>
 		<GenerateDocumentationFile>true</GenerateDocumentationFile>
 		<EmbedAllSources>true</EmbedAllSources>

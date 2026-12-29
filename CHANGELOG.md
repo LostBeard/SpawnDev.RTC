@@ -1,10 +1,11 @@
 # Changelog
 
-## 2.5.26 (not released)
+## 2.5.26 (2026-12-28)
 
 - **Fix: a phone that was in the background or without a network found nobody for minutes.** Its connection to the tracker was dead but looked open, or the next
-  attempt was up to 5 minutes away. `TrackerSignalingClient` now checks the connection when the page is shown again, goes on after the system froze it, or goes online, and on the desktop when a network
-  address changes or the computer wakes up: no answer within 5 seconds, and it connects again. `CheckConnection()` does the same when an app knows better.
+  attempt was up to 5 minutes away. `TrackerSignalingClient` now checks the connection when the page is shown again, goes on after the system froze it, or goes online, and on the
+  desktop when a network address changes or the computer wakes up: no answer within 5 seconds, and it connects again. `CheckConnection()` does the same when an app knows better.
+  On a Galaxy S25 and a Pixel 9, locked or on the home screen for 10 to 150 seconds: back within 5 seconds, 12 times of 12.
 - **Fix: after a reconnect to the tracker the first connections failed over the internet,** and a device was alone until the others announced, up to 2 minutes later.
   With tracker-issued TURN credentials the client built its offers before the tracker knew it again, so the TURN server refused it. Now it announces, asks for new
   credentials, and then makes offers.
