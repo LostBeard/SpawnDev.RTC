@@ -4,7 +4,7 @@
 		<TargetFramework>net10.0</TargetFramework>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
-		<Version>2.5.27</Version>
+		<Version>2.5.28-local.1</Version>
 		<PackageReleaseNotes>v2.5.27: desktop: security: a TURN server that ends its TCP connection, or many empty UDP packets, can no longer end the process with a stack overflow. Full history: CHANGELOG.md.</PackageReleaseNotes>
 		<GeneratePackageOnBuild>True</GeneratePackageOnBuild>
 		<GenerateDocumentationFile>true</GenerateDocumentationFile>
