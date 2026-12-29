@@ -1331,6 +1331,27 @@ namespace SpawnDev.RTC.DemoConsole.UnitTests
             }
         }
 
+        /// <summary>
+        /// Windows refuses a socket now and then while many are made (error 10055), and gives one a moment later. The connection that needed it was given up: of
+        /// five devices that started at once two never met, once in 60 starts (2026-12-29).
+        /// </summary>
+        [TestMethod(Timeout = 30000)]
+        public async Task PeerConnection_SocketRefusedForAMoment_IsMadeAllTheSame()
+        {
+            var hook = typeof(SIPSorcery.Sys.NetServices).GetField("BeforeBind", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+            Expect(hook != null, "the test hook is gone");
+            var refused = 0;
+            hook!.SetValue(null, (Action<int>)(attempt => { if (attempt < 3) { refused++; throw new SocketException((int)SocketError.NoBufferSpaceAvailable); } }));
+            try
+            {
+                using var pc = SpawnDev.RTC.RTCPeerConnectionFactory.Create(null);
+                pc.CreateDataChannel("x");
+                var offer = await pc.CreateOffer();
+                Expect(refused == 3 && offer.Sdp.Contains("a=ice-ufrag"), $"refused {refused} times, offer {offer.Sdp?.Length}");
+            }
+            finally { hook.SetValue(null, null); }
+        }
+
         /// <summary>A room left while the tracker is away stays left: the reconnect used to announce this peer there again.</summary>
         [TestMethod(Timeout = 60000)]
         public async Task TrackerSignalingClient_RoomLeftWithoutTheTracker_StaysLeft()
