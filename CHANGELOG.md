@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.5.27 (2026-12-28)
+
+On SpawnDev.SIPSorcery 10.0.25. SpawnDev.RTC.Server 2.5.27 comes with it.
+
+- **Security (desktop): a process could end with a stack overflow while it received.** A TURN server that ended its TCP connection, for example at a restart, was
+  enough, and so were many empty UDP packets in a row at an open port. All earlier versions are affected; browsers are not.
+- **Fix (SpawnDev.RTC.Server): a browser's connection through the TURN server went silent after exactly nine minutes.** Binding a channel did not renew the permission for the
+  peer (RFC 8656 Section 12), and Chrome renews only the channel once it has one. If you run your own server, update it.
+
 ## 2.5.26 (2026-12-28)
 
 - **Fix: a phone that was in the background or without a network found nobody for minutes.** Its connection to the tracker was dead but looked open, or the next

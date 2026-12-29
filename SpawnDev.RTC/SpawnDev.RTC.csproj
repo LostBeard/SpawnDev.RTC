@@ -4,8 +4,8 @@
 		<TargetFramework>net10.0</TargetFramework>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
-		<Version>2.5.27-local.1</Version>
-		<PackageReleaseNotes>v2.5.26: a phone that was locked or in the background is connected again within seconds, and connections over the internet work at once after a reconnect to the tracker. Full history: CHANGELOG.md.</PackageReleaseNotes>
+		<Version>2.5.27</Version>
+		<PackageReleaseNotes>v2.5.27: desktop: security: a TURN server that ends its TCP connection, or many empty UDP packets, can no longer end the process with a stack overflow. Full history: CHANGELOG.md.</PackageReleaseNotes>
 		<GeneratePackageOnBuild>True</GeneratePackageOnBuild>
 		<GenerateDocumentationFile>true</GenerateDocumentationFile>
 		<EmbedAllSources>true</EmbedAllSources>
@@ -52,7 +52,7 @@
 		<ProjectReference Include="..\Src\sipsorcery\src\SIPSorcery\SIPSorcery.csproj" />
 	</ItemGroup>
 	<ItemGroup Condition="!Exists('$(MSBuildThisFileDirectory)..\Src\sipsorcery\src\SIPSorcery\SIPSorcery.csproj')">
-		<PackageReference Include="SpawnDev.SIPSorcery" Version="10.0.25-local.1" />
+		<PackageReference Include="SpawnDev.SIPSorcery" Version="10.0.25" />
 	</ItemGroup>
 
 	<ItemGroup>
