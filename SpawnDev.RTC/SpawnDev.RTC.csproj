@@ -52,7 +52,7 @@
 		<ProjectReference Include="..\Src\sipsorcery\src\SIPSorcery\SIPSorcery.csproj" />
 	</ItemGroup>
 	<ItemGroup Condition="!Exists('$(MSBuildThisFileDirectory)..\Src\sipsorcery\src\SIPSorcery\SIPSorcery.csproj')">
-		<PackageReference Include="SpawnDev.SIPSorcery" Version="10.0.24" />
+		<PackageReference Include="SpawnDev.SIPSorcery" Version="10.0.25-local.1" />
 	</ItemGroup>
 
 	<ItemGroup>
