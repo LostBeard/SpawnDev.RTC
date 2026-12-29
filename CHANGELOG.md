@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.5.28 (not released)
+
+- **Fix: an iPhone needed 26 or 51 seconds to connect.** Safari does not say that it has gathered all its addresses while one of a TURN server's addresses does not answer,
+  and `RtcPeerConnectionRoomHandler` waited 5 seconds for that, for each of five offers in turn. Now it makes all offers at once, and goes on when the addresses it needs
+  are there. On an iPhone 16 they were there after 0.16 seconds. The same wait is public for signaling of your own: `IRTCPeerConnection.WaitForCandidatesAsync`.
+
 ## 2.5.27 (2026-12-28)
 
 On SpawnDev.SIPSorcery 10.0.25. SpawnDev.RTC.Server 2.5.27 comes with it.

@@ -117,44 +117,46 @@ public class RtcPeerConnectionRoomHandler : ISignalingRoomHandler, IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (count <= 0) count = _defaultOfferCount;
 
-        var offers = new List<SignalingOffer>(count);
-        for (int i = 0; i < count; i++)
+        // All at once: one after another, each waits for its own candidates, and a slow one makes the announce wait for all of them together.
+        var offers = await Task.WhenAll(Enumerable.Range(0, count).Select(_ => CreateOfferAsync(ct))).ConfigureAwait(false);
+        return offers.OfType<SignalingOffer>().ToList();
+    }
+
+    // Null when the handler was disposed meanwhile.
+    private async Task<SignalingOffer?> CreateOfferAsync(CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var config = CurrentConfig();
+        var pc = RTCPeerConnectionFactory.Create(config);
+        try
         {
-            ct.ThrowIfCancellationRequested();
+            var dc = pc.CreateDataChannel(DataChannelLabel);
 
-            var pc = RTCPeerConnectionFactory.Create(CurrentConfig());
-            try
-            {
-                var dc = pc.CreateDataChannel(DataChannelLabel);
+            if (OnPeerConnectionCreated != null)
+                await OnPeerConnectionCreated(pc, string.Empty).ConfigureAwait(false);
 
-                if (OnPeerConnectionCreated != null)
-                    await OnPeerConnectionCreated(pc, string.Empty).ConfigureAwait(false);
+            var offer = await pc.CreateOffer().ConfigureAwait(false);
+            await pc.SetLocalDescription(offer).ConfigureAwait(false);
 
-                var offer = await pc.CreateOffer().ConfigureAwait(false);
-                await pc.SetLocalDescription(offer).ConfigureAwait(false);
+            // The WebTorrent tracker protocol does not support trickle-ICE - the full SDP
+            // (with candidates) must be in the announce payload. On Browser and most Desktop
+            // stacks, CreateOffer returns before ICE gathering completes, so we must wait.
+            var fullSdp = await pc.WaitForCandidatesAsync(config, ct: ct).ConfigureAwait(false) ?? offer.Sdp ?? "";
 
-                // The WebTorrent tracker protocol does not support trickle-ICE - the full SDP
-                // (with candidates) must be in the announce payload. On Browser and most Desktop
-                // stacks, CreateOffer returns before ICE gathering completes, so we must wait.
-                var fullSdp = await WaitForIceGatheringCompleteAsync(pc, offer.Sdp ?? "", ct).ConfigureAwait(false);
+            var offerIdBytes = RandomNumberGenerator.GetBytes(20);
+            var offerIdHex = Convert.ToHexString(offerIdBytes).ToLowerInvariant();
 
-                var offerIdBytes = new byte[20];
-                RandomNumberGenerator.Fill(offerIdBytes);
-                var offerIdHex = Convert.ToHexString(offerIdBytes).ToLowerInvariant();
-
-                var expiry = new Timer(_ => ExpireOffer(offerIdHex), null, Timeout.Infinite, Timeout.Infinite);
-                _pendingOffers[offerIdHex] = (pc, dc, expiry);
-                expiry.Change(OfferLifetime, Timeout.InfiniteTimeSpan); // only now: an earlier one would find nothing to end
-                if (_disposed) { ExpireOffer(offerIdHex); break; }      // disposed while the addresses were gathered
-                offers.Add(new SignalingOffer(offerIdBytes, fullSdp));
-            }
-            catch
-            {
-                Drop(pc);
-                throw;
-            }
+            var expiry = new Timer(_ => ExpireOffer(offerIdHex), null, Timeout.Infinite, Timeout.Infinite);
+            _pendingOffers[offerIdHex] = (pc, dc, expiry);
+            expiry.Change(OfferLifetime, Timeout.InfiniteTimeSpan); // only now: an earlier one would find nothing to end
+            if (_disposed) { ExpireOffer(offerIdHex); return null; } // disposed while the addresses were gathered
+            return new SignalingOffer(offerIdBytes, fullSdp);
         }
-        return offers;
+        catch
+        {
+            Drop(pc);
+            throw;
+        }
     }
 
     public virtual async Task<string?> HandleOfferAsync(byte[] remotePeerId, byte[] offerId, string offerSdp, CancellationToken ct)
@@ -167,7 +169,8 @@ public class RtcPeerConnectionRoomHandler : ISignalingRoomHandler, IDisposable
         // TryInstallPeer re-decides authoritatively under the lock.
         if (_peers.TryGetValue(remoteHex, out var seen) && !Displaces(offerIdHex, seen)) return null;
 
-        var pc = RTCPeerConnectionFactory.Create(CurrentConfig());
+        var config = CurrentConfig();
+        var pc = RTCPeerConnectionFactory.Create(config);
         WirePeer(pc, remoteHex);
 
         string fullSdp;
@@ -182,7 +185,7 @@ public class RtcPeerConnectionRoomHandler : ISignalingRoomHandler, IDisposable
 
             // Same reason as CreateOffersAsync - WebTorrent tracker protocol doesn't trickle,
             // so the answer SDP must have candidates embedded before we return it.
-            fullSdp = await WaitForIceGatheringCompleteAsync(pc, answer.Sdp ?? "", ct).ConfigureAwait(false);
+            fullSdp = await pc.WaitForCandidatesAsync(config, ct: ct).ConfigureAwait(false) ?? answer.Sdp ?? "";
         }
         catch
         {
@@ -198,35 +201,6 @@ public class RtcPeerConnectionRoomHandler : ISignalingRoomHandler, IDisposable
 
         OnPeerConnection?.Invoke(pc, remoteHex);
         return fullSdp;
-    }
-
-    /// <summary>
-    /// Waits for ICE gathering on <paramref name="pc"/> to reach <c>complete</c>, then returns
-    /// the current local-description SDP (which will now include the gathered candidates).
-    /// Capped at 5 seconds to avoid hanging on malfunctioning STUN - after the cap we return
-    /// whatever SDP is available.
-    /// </summary>
-    private static async Task<string> WaitForIceGatheringCompleteAsync(IRTCPeerConnection pc, string fallbackSdp, CancellationToken ct)
-    {
-        // Already complete - return the current local description which has candidates.
-        if (pc.IceGatheringState == "complete")
-            return pc.LocalDescription?.Sdp ?? fallbackSdp;
-
-        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        void Handler(string state) { if (state == "complete") tcs.TrySetResult(true); }
-        pc.OnIceGatheringStateChange += Handler;
-        try
-        {
-            // Re-check post-subscribe in case the state transitioned between the first check and now.
-            if (pc.IceGatheringState == "complete") return pc.LocalDescription?.Sdp ?? fallbackSdp;
-
-            await Task.WhenAny(tcs.Task, Task.Delay(5000, ct)).ConfigureAwait(false);
-        }
-        finally
-        {
-            pc.OnIceGatheringStateChange -= Handler;
-        }
-        return pc.LocalDescription?.Sdp ?? fallbackSdp;
     }
 
     public virtual async Task HandleAnswerAsync(byte[] remotePeerId, byte[] offerId, string answerSdp, CancellationToken ct)

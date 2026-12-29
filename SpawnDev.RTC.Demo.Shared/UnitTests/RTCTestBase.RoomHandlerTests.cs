@@ -25,6 +25,42 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
             return true;
         }
 
+        /// <summary>
+        /// One of two TURN addresses never answers, so the browser does not say that it has all candidates. Five offers and an answer must not wait for
+        /// that: they took 25 s and 5 s on an iPhone, which found its devices only after 26 or 51 s (2026-12-29). The other address is the live hub's,
+        /// because Chrome does not reach a TURN server on 127.0.0.1.
+        /// </summary>
+        [TestMethod(Timeout = 60000)]
+        public async Task RoomHandler_SilentRelay_OffersDoNotWait()
+        {
+            await using var tracker = new TrackerSignalingClient("wss://hub.spawndev.com:44365/announce", RandomNumberGenerator.GetBytes(20));
+            var room = RoomKey.FromString($"rtc-silent-relay-{Guid.NewGuid():N}");
+            var creds = await tracker.PrepareTurnAsync(room, TimeSpan.FromSeconds(15)) ?? throw new Exception("the hub issued no TURN credentials");
+            // 203.0.113.0/24 is for documentation: nobody answers there.
+            var silent = new RTCIceServerConfig { Urls = new[] { "turn:203.0.113.1:3478?transport=udp" }, Username = "nobody", Credential = "nobody" };
+            var config = new RTCPeerConnectionConfig { IceServers = new[] { silent } }.WithTurn(creds);
+            using var a = new RtcPeerConnectionRoomHandler(config);
+            using var b = new RtcPeerConnectionRoomHandler(config);
+            try
+            {
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                var offers = await a.CreateOffersAsync(5, CancellationToken.None);
+                var made = sw.Elapsed.TotalSeconds;
+                if (offers.Count != 5) throw new Exception($"{offers.Count} offers of 5");
+                if (offers.Select(o => Convert.ToHexString(o.OfferId)).Distinct().Count() != 5) throw new Exception("two offers have the same id");
+                if (offers.Count(o => o.OfferSdp.Contains(" typ relay")) is var relayed and not 5) throw new Exception($"{relayed} of 5 offers have the relay's address, after {made:0.0} s");
+                // Without the addresses of the offer: here on one machine the two would connect within milliseconds, and the browser stops gathering then.
+                var far = string.Join('\n', offers[0].OfferSdp.Split('\n').Where(l => !l.StartsWith("a=candidate") && !l.StartsWith("a=end-of-candidates")));
+                sw.Restart();
+                var answer = await b.HandleOfferAsync(RandomNumberGenerator.GetBytes(20), offers[0].OfferId, far, CancellationToken.None);
+                var answered = sw.Elapsed.TotalSeconds;
+                if (answer?.Contains(" typ relay") != true) throw new Exception($"the answer does not have the relay's address, after {answered:0.0} s: {(answer == null ? "none" : string.Join(", ", answer.Split('\n').Where(l => l.StartsWith("a=candidate")).Select(l => l.Split(" typ ")[1].Split(' ')[0])))}");
+                Console.WriteLine($"five offers {made:0.00} s, answer {answered:0.00} s");
+                if (made > 3 || answered > 3) throw new Exception($"five offers took {made:0.0} s, the answer {answered:0.0} s");
+            }
+            finally { try { await tracker.AnnounceAsync(room, new AnnounceOptions { Event = "stopped", NumWant = 0 }); } catch { } }
+        }
+
         [TestMethod(Timeout = 60000)]
         public async Task RoomHandler_OffersNobodyAnswers_AreClosed()
         {
