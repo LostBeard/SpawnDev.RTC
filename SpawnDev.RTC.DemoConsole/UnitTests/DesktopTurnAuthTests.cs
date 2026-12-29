@@ -1388,6 +1388,33 @@ namespace SpawnDev.RTC.DemoConsole.UnitTests
             return Task.CompletedTask;
         }
 
+        /// <summary>
+        /// Connections made at the same time ask the system for its network adapters once, not each of them twice: on a busy PC every question took seconds and
+        /// held a thread (Worf's thread stacks, 2026-12-29). And each of them still has its addresses.
+        /// </summary>
+        [TestMethod(Timeout = 60000)]
+        public async Task PeerConnection_ManyAtOnce_AskForTheAdaptersOnce()
+        {
+            const System.Reflection.BindingFlags Hidden = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
+            var reads = typeof(SIPSorcery.Sys.NetServices).GetField("AdapterReads", Hidden);
+            var known = typeof(SIPSorcery.Sys.NetServices).GetField("_adapters", Hidden);
+            var lookup = typeof(SIPSorcery.Net.RtpIceChannel).GetField("_dnsLookupClient", Hidden);
+            Expect(reads != null && known != null && lookup != null, "a test hook is gone");
+            known!.SetValue(null, null);
+            lookup!.SetValue(null, null);
+            var before = (int)reads!.GetValue(null)!;
+            var candidates = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(async () =>
+            {
+                using var pc = SpawnDev.RTC.RTCPeerConnectionFactory.Create(null);
+                pc.CreateDataChannel("x");
+                return (await pc.CreateOffer()).Sdp.Split("a=candidate").Length - 1;
+            })));
+            var asked = (int)reads.GetValue(null)! - before;
+            Expect(candidates.All(c => c > 0 && c == candidates[0]), "addresses in the offers: " + string.Join(", ", candidates));
+            Expect(asked == 1, $"8 connections have asked for the adapters {asked} times");
+            Expect(lookup.GetValue(null) == null, "a client for name lookups was made, and there was no name");
+        }
+
         /// <summary>A room left while the tracker is away stays left: the reconnect used to announce this peer there again.</summary>
         [TestMethod(Timeout = 60000)]
         public async Task TrackerSignalingClient_RoomLeftWithoutTheTracker_StaysLeft()
