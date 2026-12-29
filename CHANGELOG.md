@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.5.28 (not released)
+## 2.5.28 (2026-12-29)
 
 - **Fix: an iPhone needed 26 or 51 seconds to connect.** Safari does not say that it has gathered all its addresses while one of a TURN server's addresses does not answer,
   and `RtcPeerConnectionRoomHandler` waited 5 seconds for that, for each of five offers in turn. Now it makes all offers at once, and goes on when the addresses it needs
