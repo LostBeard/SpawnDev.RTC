@@ -243,8 +243,16 @@ namespace SpawnDev.RTC.Desktop
             return Task.CompletedTask;
         }
 
-        public Task<RTCSessionDescriptionInit> CreateOffer(RTCOfferOptions options)
+        // createOffer and createAnswer block until the local addresses are known. Several connections made at once would each hold a pool thread meanwhile.
+        private async Task AddressesAsync()
         {
+            try { await NativeConnection.IceGatheringStarted.WaitAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false); }
+            catch { } // createOffer and createAnswer report it as they always did
+        }
+
+        public async Task<RTCSessionDescriptionInit> CreateOffer(RTCOfferOptions options)
+        {
+            await AddressesAsync().ConfigureAwait(false);
             var sipOptions = new SIPSorcery.Net.RTCOfferOptions
             {
                 X_WaitForIceGatheringToComplete = options.WaitForIceGatheringToComplete,
@@ -253,25 +261,26 @@ namespace SpawnDev.RTC.Desktop
             // it blocks internally until _iceCompletedGatheringTask fires (STUN binding done),
             // then embeds all gathered candidates (host + srflx) into the returned SDP.
             var offer = NativeConnection.createOffer(sipOptions);
-            return Task.FromResult(new RTCSessionDescriptionInit
+            return new RTCSessionDescriptionInit
             {
                 Type = offer.type.ToString(),
                 Sdp = offer.sdp,
-            });
+            };
         }
 
-        public Task<RTCSessionDescriptionInit> CreateAnswer(RTCAnswerOptions options)
+        public async Task<RTCSessionDescriptionInit> CreateAnswer(RTCAnswerOptions options)
         {
+            await AddressesAsync().ConfigureAwait(false);
             var sipOptions = new SIPSorcery.Net.RTCAnswerOptions
             {
                 X_WaitForIceGatheringToComplete = options.WaitForIceGatheringToComplete,
             };
             var answer = NativeConnection.createAnswer(sipOptions);
-            return Task.FromResult(new RTCSessionDescriptionInit
+            return new RTCSessionDescriptionInit
             {
                 Type = answer.type.ToString(),
                 Sdp = answer.sdp,
-            });
+            };
         }
 
         public async Task SetLocalDescription()

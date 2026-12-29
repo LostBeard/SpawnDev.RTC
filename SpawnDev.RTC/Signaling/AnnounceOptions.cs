@@ -13,6 +13,12 @@ public sealed class AnnounceOptions
     /// <summary>How many peers we want the tracker to put us in touch with. The tracker may return fewer.</summary>
     public int NumWant { get; set; } = 10;
 
+    /// <summary>
+    /// When set, asked before each regular announce, and before the one after a reconnect, in place of <see cref="NumWant"/>. Each offer is a new connection
+    /// that costs both sides time, so a peer that is connected to everybody in the room returns 0: whoever comes new makes offers of their own.
+    /// </summary>
+    public Func<int>? NumWantNow { get; set; }
+
     /// <summary>Bytes uploaded. Left at 0 for non-torrent use cases.</summary>
     public long Uploaded { get; set; }
 

@@ -949,7 +949,7 @@ public sealed class TrackerSignalingClient : ISignalingClient
             var periodic = new AnnounceOptions
             {
                 Event = last.Event == "paused" ? "paused" : null,
-                NumWant = last.NumWant,
+                NumWant = last.NumWantNow?.Invoke() ?? last.NumWant,
                 Uploaded = last.Uploaded,
                 Downloaded = last.Downloaded,
                 Left = last.Left,
@@ -1001,7 +1001,9 @@ public sealed class TrackerSignalingClient : ISignalingClient
 
         if (_ws?.State == WebSocketState.Open)
         {
-            try { await _ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "", CancellationToken.None).ConfigureAwait(false); }
+            // Not for ever: a tracker that has hung never answers the close.
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            try { await _ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "", limit.Token).ConfigureAwait(false); }
             catch { }
         }
         _ws?.Dispose();

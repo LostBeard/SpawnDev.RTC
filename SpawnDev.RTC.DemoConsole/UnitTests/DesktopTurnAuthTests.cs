@@ -1352,6 +1352,42 @@ namespace SpawnDev.RTC.DemoConsole.UnitTests
             finally { hook.SetValue(null, null); }
         }
 
+        /// <summary>
+        /// An offer on a PC whose pool threads are all taken. It waited for one of them to gather its addresses, and blocked another one meanwhile: several devices or
+        /// connections in one program kept each other waiting for seconds (2026-12-29).
+        /// </summary>
+        [TestMethod(Timeout = 60000)]
+        public Task PeerConnection_OfferNeedsNoPoolThread()
+        {
+            System.Threading.ThreadPool.GetMinThreads(out var threads, out _);
+            using var release = new System.Threading.ManualResetEventSlim();
+            using var ended = new System.Threading.CountdownEvent(threads + 100);
+            for (var i = 0; i < threads + 100; i++) System.Threading.ThreadPool.UnsafeQueueUserWorkItem(_ => { release.Wait(20000); ended.Signal(); }, null);
+            string? sdp = null; Exception? wrong = null;
+            var making = new System.Threading.Thread(() =>
+            {
+                try
+                {
+                    using var pc = SpawnDev.RTC.RTCPeerConnectionFactory.Create(null);
+                    pc.CreateDataChannel("x");
+                    sdp = pc.CreateOffer().GetAwaiter().GetResult().Sdp;
+                }
+                catch (Exception ex) { wrong = ex; }
+            }) { IsBackground = true };
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            making.Start();
+            var inTime = making.Join(5000);
+            var took = watch.ElapsedMilliseconds;
+            release.Set();
+            making.Join(20000);
+            ended.Wait(20000);
+            Expect(wrong == null, "the offer failed: " + wrong);
+            Expect(inTime, "the offer waited for a thread of the pool");
+            Expect(sdp!.Contains("a=candidate"), "the offer has no address");
+            Console.WriteLine($"offer after {took} ms with every pool thread taken");
+            return Task.CompletedTask;
+        }
+
         /// <summary>A room left while the tracker is away stays left: the reconnect used to announce this peer there again.</summary>
         [TestMethod(Timeout = 60000)]
         public async Task TrackerSignalingClient_RoomLeftWithoutTheTracker_StaysLeft()
