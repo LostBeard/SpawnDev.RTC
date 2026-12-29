@@ -9,6 +9,8 @@ On SpawnDev.SIPSorcery 10.0.26. SpawnDev.RTC.Server 2.5.29 comes with it.
   A client in the server's own network is told the public address they share.
 - **Fix (SpawnDev.RTC.Server): TCP connections of TURN clients that had vanished stayed open for hours.** One without an allocation is closed after a minute without a message
   (`TurnServerConfig.TcpIdleTimeoutSeconds`), and `Stop` closes them all.
+- **Fix: a client that started while its tracker was away never made an offer, not even when the tracker was back.** An announce made while the client was reconnecting was dropped.
+  It is remembered now and sent with the reconnect, and TURN credentials that were asked for are asked for again. A room left meanwhile stays left.
 - **Fix: after a tracker was away for a minute, its clients could stay away for many more.** From the third attempt on they waited 20 s to over 5 min, later up to an hour. Now at most 40 s
   between attempts for the first quarter of an hour and then at most 7.5 min; a tracker that never worked is still asked less and less often.
 - **Fix (SpawnDev.RTC.Server): a server with connected clients took 30 s to stop.** It closes their connections at once (1001), so an update takes seconds.

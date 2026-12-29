@@ -1290,6 +1290,63 @@ namespace SpawnDev.RTC.DemoConsole.UnitTests
         }
 
         /// <summary>
+        /// Two devices that start while the tracker is away find each other when it is there. The announce with their offers used to be dropped, because the
+        /// client was reconnecting: it then announced without offers for ever (2026-12-29: a phone that joined while the hub restarted never got into its hive).
+        /// </summary>
+        [TestMethod(Timeout = 60000)]
+        public async Task TrackerSignalingClient_StartedWithoutTheTracker_ConnectsWhenItIsThere()
+        {
+            var httpPort = GetFreeTcpPort();
+            var room = SpawnDev.RTC.Signaling.RoomKey.FromBytes(RandomNumberGenerator.GetBytes(20));
+            var open = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var clients = new List<(SpawnDev.RTC.Signaling.TrackerSignalingClient Client, SpawnDev.RTC.Signaling.RtcPeerConnectionRoomHandler Handler)>();
+            Microsoft.AspNetCore.Builder.WebApplication? app = null;
+            try
+            {
+                for (int i = 0; i < 2; i++)
+                {
+                    var handler = new SpawnDev.RTC.Signaling.RtcPeerConnectionRoomHandler();
+                    handler.OnDataChannel += (channel, _) => { channel.OnOpen += () => open.TrySetResult(); if (channel.ReadyState == "open") open.TrySetResult(); };
+                    var client = new SpawnDev.RTC.Signaling.TrackerSignalingClient($"ws://127.0.0.1:{httpPort}/announce", RandomNumberGenerator.GetBytes(20)) { ReconnectDelayOverride = TimeSpan.FromMilliseconds(300) };
+                    clients.Add((client, handler));
+                    client.Subscribe(room, handler);
+                }
+                // As SwarmConnector starts. The first attempts fail meanwhile.
+                Expect((await Task.WhenAll(clients.Select(c => c.Client.PrepareTurnAsync(room, TimeSpan.FromSeconds(4))))).All(c => c == null), "fixture: credentials without a tracker");
+                Expect(clients.All(c => c.Client.Reconnecting), "fixture: the clients are not reconnecting");
+                await Task.WhenAll(clients.Select(c => c.Client.AnnounceAsync(room, new SpawnDev.RTC.Signaling.AnnounceOptions { NumWant = 2 })));
+                app = BuildSignalingApp(httpPort, allowedOrigins: null, _ => { }, EphemeralTurnCredentials.Issuer("secret-32-bytes-padding-for-the-test!!!!", new[] { "turn:127.0.0.1:9" }, TimeSpan.FromHours(1)));
+                await app.StartAsync();
+                Expect(await Task.WhenAny(open.Task, Task.Delay(25_000)) == open.Task, "the two never connected after the tracker was there");
+                Expect(clients.All(c => c.Client.TurnCredentials != null), "no TURN credentials after the tracker was there");
+            }
+            finally
+            {
+                foreach (var (client, handler) in clients) { await client.DisposeAsync(); handler.Dispose(); }
+                if (app != null) { await app.StopAsync(); await app.DisposeAsync(); }
+            }
+        }
+
+        /// <summary>A room left while the tracker is away stays left: the reconnect used to announce this peer there again.</summary>
+        [TestMethod(Timeout = 60000)]
+        public async Task TrackerSignalingClient_RoomLeftWithoutTheTracker_StaysLeft()
+        {
+            var httpPort = GetFreeTcpPort();
+            var (left, kept) = (SpawnDev.RTC.Signaling.RoomKey.FromBytes(RandomNumberGenerator.GetBytes(20)), SpawnDev.RTC.Signaling.RoomKey.FromBytes(RandomNumberGenerator.GetBytes(20)));
+            await using var client = new SpawnDev.RTC.Signaling.TrackerSignalingClient($"ws://127.0.0.1:{httpPort}/announce", RandomNumberGenerator.GetBytes(20)) { ReconnectDelayOverride = TimeSpan.FromMilliseconds(300) };
+            foreach (var room in new[] { left, kept }) await client.AnnounceAsync(room, new SpawnDev.RTC.Signaling.AnnounceOptions { Event = "started", NumWant = 0 });
+            for (int i = 0; i < 400 && !client.Reconnecting; i++) await Task.Delay(25);
+            Expect(client.Reconnecting, "fixture: the client is not reconnecting");
+            await client.AnnounceAsync(left, new SpawnDev.RTC.Signaling.AnnounceOptions { Event = "stopped" });
+            TrackerSignalingServer? tracker = null;
+            await using var app = BuildSignalingApp(httpPort, allowedOrigins: null, t => tracker = t);
+            await app.StartAsync();
+            for (int i = 0; i < 400 && tracker!.Rooms.Count == 0; i++) await Task.Delay(25);
+            await Task.Delay(500);
+            Expect(tracker!.Rooms.Count == 1, $"{tracker.Rooms.Count} rooms at the tracker, one was left");
+        }
+
+        /// <summary>
         /// A server that stops closes its clients' sockets at once. The host used to wait 30 s for them with each update of the hub, and they met each other
         /// through a server whose TURN was gone already.
         /// </summary>
