@@ -1249,6 +1249,80 @@ namespace SpawnDev.RTC.DemoConsole.UnitTests
             }
         }
 
+        /// <summary>
+        /// A client that connects again introduces itself to the tracker and has its TURN credentials before it builds offers. A TURN server gated on the tracker
+        /// refuses a peer that the tracker does not know: offers built too early had no relay candidate, and never connected over the internet.
+        /// </summary>
+        [TestMethod(Timeout = 60000)]
+        public Task TrackerIssuedTurnCredentials_Reconnect_OffersHaveTheRelay() => ReconnectOffersAsync(turnAfterwards: true);
+
+        /// <summary>A tracker that issues no credentials any more: the offers come all the same.</summary>
+        [TestMethod(Timeout = 60000)]
+        public Task TrackerIssuedTurnCredentials_Reconnect_RefusedCredentials_OffersCome() => ReconnectOffersAsync(turnAfterwards: false);
+
+        private static async Task ReconnectOffersAsync(bool turnAfterwards)
+        {
+            const string secret = "reconnect-offers-secret-32-bytes-okay!!", realm = "spawndev-rtc-test";
+            int httpPort = GetFreeTcpPort(), turnPort = GetFreeUdpPort();
+            var issuer = EphemeralTurnCredentials.Issuer(secret, new[] { $"turn:127.0.0.1:{turnPort}?transport=udp" }, TimeSpan.FromMinutes(5));
+            TrackerSignalingServer tracker = null!;
+            var app = BuildSignalingApp(httpPort, allowedOrigins: null, t => tracker = t, issuer);
+            await app.StartAsync();
+            using var turn = new TurnServer(new TurnServerConfig
+            {
+                ListenAddress = IPAddress.Loopback, Port = turnPort, EnableUdp = true, EnableTcp = false, RelayAddress = UnreachableRelayAddress,
+                Realm = realm, ResolveHmacKey = name => EphemeralTurnCredentials.TrackerGatedResolver(secret, realm, tracker)(name),
+            });
+            turn.Start();
+            var client = new SpawnDev.RTC.Signaling.TrackerSignalingClient($"ws://127.0.0.1:{httpPort}/announce", RandomNumberGenerator.GetBytes(20)) { ReconnectDelayOverride = TimeSpan.FromMilliseconds(300) };
+            using var inner = new SpawnDev.RTC.Signaling.RtcPeerConnectionRoomHandler(new SpawnDev.RTC.RTCPeerConnectionConfig());
+            inner.ConfigProvider = () => client.TurnCredentials is { } creds ? new SpawnDev.RTC.RTCPeerConnectionConfig().WithTurn(creds) : null;
+            var handler = new OfferLog(inner);
+            try
+            {
+                var room = SpawnDev.RTC.Signaling.RoomKey.FromBytes(RandomNumberGenerator.GetBytes(20));
+                client.Subscribe(room, handler);
+                Expect(await client.PrepareTurnAsync(room) != null, "fixture: no credentials");
+                await client.AnnounceAsync(room, new SpawnDev.RTC.Signaling.AnnounceOptions { NumWant = 1 });
+                var first = await handler.NextAsync();
+                Expect(first.Contains(" typ relay"), "fixture: the first offer has no relay candidate");
+
+                using (var stop = new CancellationTokenSource(TimeSpan.FromSeconds(3))) { try { await app.StopAsync(stop.Token); } catch (OperationCanceledException) { } }
+                await app.DisposeAsync();
+                for (int i = 0; i < 200 && client.IsConnected; i++) await Task.Delay(25);
+                Expect(!client.IsConnected, "fixture: the client did not notice that the tracker went away");
+                app = BuildSignalingApp(httpPort, allowedOrigins: null, t => tracker = t, turnAfterwards ? issuer : null);
+                await app.StartAsync();
+
+                var next = await handler.NextAsync();
+                if (turnAfterwards) Expect(next.Contains(" typ relay"), "the first offer after the reconnect has no relay candidate");
+                await Task.Delay(1000);
+                Expect(handler.Count == 0, "the client announced with offers twice after one reconnect");
+            }
+            finally
+            {
+                await client.DisposeAsync();
+                turn.Stop();
+                await app.StopAsync();
+                await app.DisposeAsync();
+            }
+        }
+
+        private sealed class OfferLog(SpawnDev.RTC.Signaling.ISignalingRoomHandler inner) : SpawnDev.RTC.Signaling.ISignalingRoomHandler
+        {
+            private readonly System.Threading.Channels.Channel<string> _offers = System.Threading.Channels.Channel.CreateUnbounded<string>();
+            public int Count => _offers.Reader.Count;
+            public async Task<string> NextAsync() => await _offers.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(20));
+            public async Task<IReadOnlyList<SpawnDev.RTC.Signaling.SignalingOffer>> CreateOffersAsync(int count, CancellationToken ct)
+            {
+                var offers = await inner.CreateOffersAsync(count, ct);
+                foreach (var offer in offers) _offers.Writer.TryWrite(offer.OfferSdp);
+                return offers;
+            }
+            public Task<string?> HandleOfferAsync(byte[] remotePeerId, byte[] offerId, string offerSdp, CancellationToken ct) => inner.HandleOfferAsync(remotePeerId, offerId, offerSdp, ct);
+            public Task HandleAnswerAsync(byte[] remotePeerId, byte[] offerId, string answerSdp, CancellationToken ct) => inner.HandleAnswerAsync(remotePeerId, offerId, answerSdp, ct);
+        }
+
         // --- Requests on an existing allocation are authenticated (Geordi's review, 2026-12-01) ---------------
 
         [TestMethod(Timeout = 60000)]

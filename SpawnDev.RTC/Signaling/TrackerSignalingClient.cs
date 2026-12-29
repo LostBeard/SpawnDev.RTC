@@ -391,15 +391,14 @@ public sealed class TrackerSignalingClient : ISignalingClient
             // After a reconnect the tracker no longer knows this peer: re-announce every room now, as the JS bittorrent-tracker
             // client does on reconnect, instead of waiting for the next interval (until then the tracker cannot pair this peer,
             // and a tracker-gated TURN server refuses its credentials).
-            if (wasReconnecting) owed.Add(ReAnnounceAllAsync());
+            bool refresh;
+            lock (_turnLock) refresh = _keepTurnFresh;
+            // With TURN the offers have to wait: see AnnounceWithTurnAsync.
+            if (wasReconnecting) owed.Add(refresh ? IntroduceAllAsync() : ReAnnounceAllAsync());
             try { await Task.WhenAll(owed).ConfigureAwait(false); }
             catch (Exception ex) { OnWarning?.Invoke("Announce after connect failed: " + ex.Message); }
             _ready.TrySetResult();
-            // A restarted tracker may issue credentials under a NEW secret (a rotation usually lands with a restart), so the ones held
-            // now may already be refused: ask again at once instead of at the next scheduled refresh (up to 3/4 of the lifetime).
-            bool refresh;
-            lock (_turnLock) refresh = _keepTurnFresh;
-            if (wasReconnecting && refresh) _ = RefreshTurnCredentialsAsync();
+            if (wasReconnecting && refresh) await AnnounceWithTurnAsync().ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -409,6 +408,39 @@ public sealed class TrackerSignalingClient : ISignalingClient
             StartReconnectTimer();
         }
     }
+
+    /// <summary>
+    /// The rest of a reconnect with TURN, in the order of <see cref="PrepareTurnAsync"/>: the tracker knows this peer again
+    /// (<see cref="IntroduceAllAsync"/>), then new credentials, and only then offers. A TURN server that is gated on the tracker refuses a peer that is
+    /// not announced. Offers built before that had no relay candidate, and none with this peer's public address: they were answered, and never connected
+    /// (2026-12-28: a phone that was unlocked waited 98 s for the next offers of the others).
+    /// New credentials, because a restarted tracker may issue them under a new secret, so that the ones held now are refused.
+    /// </summary>
+    private async Task AnnounceWithTurnAsync()
+    {
+        try { await RequestTurnCredentialsAsync(timeout: AnswerTimeout).ConfigureAwait(false); }
+        catch (ObjectDisposedException) { return; }
+        catch (Exception ex)
+        {
+            OnWarning?.Invoke("TURN credentials after the reconnect failed: " + ex.Message);
+            RefreshTurnCredentialsLater();
+        }
+        try { await ReAnnounceAllAsync().ConfigureAwait(false); }
+        catch (Exception ex) { OnWarning?.Invoke("Announce after connect failed: " + ex.Message); }
+    }
+
+    /// <summary>Announces every room without offers, so that the tracker knows this peer.</summary>
+    private Task IntroduceAllAsync() => Task.WhenAll(_lastAnnounceOptions.Where(kv => kv.Value.Event != "stopped" && _roomKeys.ContainsKey(kv.Key)).Select(kv => SendAsync(new TrackerAnnounceMessage
+    {
+        InfoHash = kv.Key,
+        PeerId = _peerIdBinary,
+        Uploaded = kv.Value.Uploaded,
+        Downloaded = kv.Value.Downloaded,
+        Left = kv.Value.Left,
+        Event = kv.Value.Event == "paused" ? "paused" : null,
+        TrackerId = _trackerId,
+        NumWant = 0,
+    }, CancellationToken.None)));
 
     private CancellationTokenSource? _attempt; // the connect in progress
     private long _attemptAt, _received;
@@ -658,13 +690,16 @@ public sealed class TrackerSignalingClient : ISignalingClient
         catch (Exception ex)
         {
             OnWarning?.Invoke("TURN credentials refresh failed: " + ex.Message);
-            // Try again a little later; the current credentials stay valid until their expiry.
-            if (!Destroyed)
-            {
-                _turnRefreshTimer?.Dispose();
-                _turnRefreshTimer = new Timer(_ => _ = RefreshTurnCredentialsAsync(), null, TimeSpan.FromSeconds(5), Timeout.InfiniteTimeSpan);
-            }
+            RefreshTurnCredentialsLater();
         }
+    }
+
+    // Try again a little later; the current credentials stay valid until their expiry.
+    private void RefreshTurnCredentialsLater()
+    {
+        if (Destroyed) return;
+        _turnRefreshTimer?.Dispose();
+        _turnRefreshTimer = new Timer(_ => _ = RefreshTurnCredentialsAsync(), null, TimeSpan.FromSeconds(5), Timeout.InfiniteTimeSpan);
     }
 
     private async Task OnAnnounceResponseAsync(JsonElement data)
