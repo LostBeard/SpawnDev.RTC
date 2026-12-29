@@ -856,8 +856,8 @@ public sealed class TrackerSignalingClient : ISignalingClient
     // A tracker that restarts is away for a minute, and until this client is back no peer finds it. The JS bittorrent-tracker waits 20 s doubling, plus up
     // to 5 min of spread, from the first attempt on: one dropped socket hid a live peer for up to 5.5 minutes (2026-12-15), and with the first two
     // attempts made quick, a hub that was away for 40 s still cost its devices minutes (2026-12-29: two of two phones not back after 3 min).
-    // So: at most 40 s between attempts for the first quarter of an hour, then at most 5 min (7.5 with the spread). A tracker that never held a
-    // connection may be dead for good, as many public ones are: about 2 min of quick attempts, then doubling up to an hour.
+    // So: at most 20 s between attempts for the first minutes, 40 s up to about a quarter of an hour, then 5 min (7.5 with the spread). A tracker that
+    // never held a connection may be dead for good, as many public ones are: less than 2 min of quick attempts, then doubling up to an hour.
     private const int StableConnectionMs = 30_000;
     private int _retriesBeforeConnect;
     private long _connectedAt;
@@ -869,10 +869,10 @@ public sealed class TrackerSignalingClient : ISignalingClient
     internal static int ReconnectDelayMs(int attempt, bool known)
     {
         static int Spread(double from, double to) => RandomNumberGenerator.GetInt32((int)from, (int)to);
-        var quick = known ? 30 : 6;
+        var quick = known ? 30 : 8;
         if (attempt <= 1) return Spread(1_000, 5_000);
         if (attempt == 2) return Spread(5_000, 10_000);
-        if (attempt == 3) return Spread(10_000, 20_000);
+        if (attempt <= (known ? 15 : quick)) return Spread(10_000, 20_000);
         if (attempt <= quick) return Spread(20_000, 40_000);
         var from = Math.Min(60_000 * Math.Pow(2, attempt - quick - 1), known ? 300_000 : ReconnectMaximum);
         return Spread(from, from * 1.5);

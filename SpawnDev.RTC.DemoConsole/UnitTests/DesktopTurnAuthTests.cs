@@ -1243,7 +1243,7 @@ namespace SpawnDev.RTC.DemoConsole.UnitTests
         }
 
         /// <summary>
-        /// A dropped tracker socket comes back within seconds, and a tracker that was away for some minutes has its clients back within 40 s. The JS backoff
+        /// A dropped tracker socket comes back within seconds, and a tracker that was away for some minutes has its clients back within 20 s. The JS backoff
         /// (up to 5 min of spread) left two of two phones without the hub for minutes after it had been away for 40 s (2026-12-29).
         /// </summary>
         [TestMethod(Timeout = 90000)]
@@ -1255,10 +1255,14 @@ namespace SpawnDev.RTC.DemoConsole.UnitTests
                 foreach (var known in new[] { true, false })
                 {
                     Expect(Delay(1, known) is >= 1_000 and <= 5_000 && Delay(2, known) is >= 5_000 and <= 10_000 && Delay(3, known) is >= 10_000 and <= 20_000, "the first three attempts come within 35 s");
-                    for (int n = 4; n <= (known ? 30 : 6); n++) Expect(Delay(n, known) is >= 20_000 and <= 40_000, $"attempt {n} (known {known}) comes after {Delay(n, known)} ms");
+                    for (int n = 4; n <= (known ? 30 : 8); n++)
+                    {
+                        var (ms, most) = (Delay(n, known), n <= 15 ? 20_000 : 40_000);
+                        Expect(ms >= most / 2 && ms <= most, $"attempt {n} (known {known}) comes after {ms} ms");
+                    }
                 }
                 Expect(Delay(1000, true) is >= 300_000 and <= 450_000, "a tracker that worked before is asked every 5 to 7.5 min at least");
-                Expect(Delay(7, false) is >= 60_000 and <= 90_000 && Delay(1000, false) is >= 3_600_000 and <= 5_400_000, "one that never worked is left alone more and more");
+                Expect(Delay(9, false) is >= 60_000 and <= 90_000 && Delay(1000, false) is >= 3_600_000 and <= 5_400_000, "one that never worked is left alone more and more");
             }
 
             var httpPort = GetFreeTcpPort();
