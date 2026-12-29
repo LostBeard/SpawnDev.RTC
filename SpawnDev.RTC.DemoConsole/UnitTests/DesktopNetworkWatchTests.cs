@@ -83,6 +83,7 @@ namespace SpawnDev.RTC.DemoConsole.UnitTests
             way.Answer();
             await Task.Delay(1000);
             Check(!client.IsConnected && way.Accepted == 2, "fixture: the attempt did not hang");
+            client.ReconnectDelayOverride = TimeSpan.FromMinutes(10);   // the next one is made at once
             NetworkWatch.Raise();
             await UntilAsync(() => client.IsConnected && way.Answers == 2, 10, "a new attempt");
         }

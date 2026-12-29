@@ -196,7 +196,7 @@ namespace SpawnDev.RTC.Demo.UnitTests
 
         /// <summary>
         /// A phone stops a page in the background, and its sockets can be dead when it is shown again. The tracker is asked at once when the page goes online,
-        /// comes back from the back/forward cache or is shown after more than 5 seconds, and is left alone after a short look at another tab.
+        /// comes back from the back/forward cache, goes on after it was frozen or is shown after more than 5 seconds, and is left alone after a short look at another tab.
         /// </summary>
         [TestMethod(Timeout = 60_000)]
         public async Task Tracker_PageComesBack_AsksTheTrackerAtOnce()
@@ -229,6 +229,7 @@ namespace SpawnDev.RTC.Demo.UnitTests
                 await Expect("online", 1, "window.dispatchEvent(new Event('online'))");
                 await Expect("shown from the back/forward cache", 1, "window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))");
                 await Expect("an ordinary pageshow", 0, "window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: false }))");
+                await Expect("goes on after it was frozen", 1, "document.dispatchEvent(new Event('resume'))");
                 await Expect("hidden", 0, Hide);
                 await Expect("shown after a short look elsewhere", 0, Show);
                 await Expect("hidden again", 0, Hide);

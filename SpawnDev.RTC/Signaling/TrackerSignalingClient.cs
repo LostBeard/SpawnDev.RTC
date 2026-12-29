@@ -402,10 +402,12 @@ public sealed class TrackerSignalingClient : ISignalingClient
         }
         catch (Exception ex)
         {
+            // A browser's socket goes on connecting after the attempt was cancelled, and would stay open beside the next one.
+            if (!_connected && Interlocked.Exchange(ref _ws, null) is { } failed) { try { failed.Abort(); } catch { } failed.Dispose(); }
             if (Destroyed) return;   // disposed while connecting: that is what ended the attempt
             Interlocked.CompareExchange(ref _attempt, null, attempt);
             OnWarning?.Invoke($"WebSocket connect failed: {ex.Message}");
-            StartReconnectTimer();
+            StartReconnectTimer(atOnce: attempt.IsCancellationRequested);   // cancelled by CheckConnection: the network is there now
         }
     }
 

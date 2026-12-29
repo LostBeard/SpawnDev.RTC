@@ -61,12 +61,19 @@ internal static class NetworkWatch
             _document = window.Document;
             window.OnOnline += OnOnline;
             window.OnPageShow += OnPageShow;
-            if (_document is { } document) document.OnVisibilityChange += OnVisibility;
+            if (_document is { } document)
+            {
+                document.OnVisibilityChange += OnVisibility;
+                // Chrome on Android freezes a page after about a minute in the background. When it goes on, this is all it says: no visibilitychange (Galaxy S25, Pixel 9).
+                var resume = new ActionEvent<Event>("resume", document.AddEventListener, document.RemoveEventListener);
+                resume += OnResume;
+            }
         }
         else if (js.DedicateWorkerThis is { } dedicated) { _worker = dedicated; dedicated.OnOnline += OnOnline; }
         else if (js.SharedWorkerThis is { } shared) { _worker = shared; shared.OnOnline += OnOnline; }
     }
 
+    private static void OnResume(Event e) { using (e) Raise(); }
     private static void OnOnline(Event e) { using (e) Raise(); }
     private static void OnPageShow(PageTransitionEvent e) { using (e) if (e.Persisted) Raise(); }
     private static void OnVisibility(Event e)
