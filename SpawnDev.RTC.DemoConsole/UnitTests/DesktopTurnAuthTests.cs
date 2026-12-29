@@ -863,6 +863,86 @@ namespace SpawnDev.RTC.DemoConsole.UnitTests
         }
 
         /// <summary>
+        /// A TURN server over TCP that ends its connections while clients use them, as at a restart: the clients live on, and one that is
+        /// connected directly keeps its connection. Before SpawnDev.SIPSorcery 10.0.25 this ended the whole process with a stack overflow.
+        /// </summary>
+        [TestMethod(Timeout = 60000)]
+        public async Task TurnOverTcp_ServerEndsTheConnection_TheConnectionLivesOn()
+        {
+            const string realm = "spawndev-rtc-test", user = "tcp-user", pass = "tcp-pass";
+            var turnPort = GetFreeTcpPort();
+            using var turn = new TurnServer(new TurnServerConfig
+            {
+                ListenAddress = IPAddress.Loopback, Port = turnPort, EnableUdp = false, EnableTcp = true,
+                RelayAddress = IPAddress.Loopback, Username = user, Password = pass, Realm = realm,
+            });
+            turn.Start();
+
+            // The way to the server, so that the test ends the connections as a server that closes does: with an end, not with an error.
+            using var way = new TcpListener(IPAddress.Loopback, 0);
+            way.Start();
+            var ends = new System.Collections.Concurrent.ConcurrentBag<(TcpClient Near, TcpClient Far)>();
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    while (true)
+                    {
+                        var near = await way.AcceptTcpClientAsync();
+                        var far = new TcpClient();
+                        await far.ConnectAsync(IPAddress.Loopback, turnPort);
+                        ends.Add((near, far));
+                        _ = PumpAsync(near, far); _ = PumpAsync(far, near);
+                    }
+                }
+                catch (Exception e) when (e is SocketException or ObjectDisposedException) { }
+            });
+            static async Task PumpAsync(TcpClient from, TcpClient to)
+            {
+                try { await from.GetStream().CopyToAsync(to.GetStream()); } catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { }
+            }
+
+            var config = new SpawnDev.RTC.RTCPeerConnectionConfig
+            {
+                IceServers = new[] { new SpawnDev.RTC.RTCIceServerConfig { Urls = new[] { $"turn:127.0.0.1:{((IPEndPoint)way.LocalEndpoint).Port}?transport=tcp" }, Username = user, Credential = pass } },
+            };
+            using var pc1 = SpawnDev.RTC.RTCPeerConnectionFactory.Create(config);
+            using var pc2 = SpawnDev.RTC.RTCPeerConnectionFactory.Create(config);
+            try
+            {
+                pc1.OnIceCandidate += c => { if (c != null) _ = pc2.AddIceCandidate(c); };
+                pc2.OnIceCandidate += c => { if (c != null) _ = pc1.AddIceCandidate(c); };
+                var received = System.Threading.Channels.Channel.CreateUnbounded<string>();
+                pc2.OnDataChannel += ch => ch.OnStringMessage += m => received.Writer.TryWrite(m);
+                var dc1 = pc1.CreateDataChannel("beside-the-relay");
+                var open = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                dc1.OnOpen += () => open.TrySetResult();
+                var offer = await pc1.CreateOffer();
+                await pc1.SetLocalDescription(offer);
+                await pc2.SetRemoteDescription(offer);
+                var answer = await pc2.CreateAnswer();
+                await pc2.SetLocalDescription(answer);
+                await pc1.SetRemoteDescription(answer);
+                if (dc1.ReadyState == "open") open.TrySetResult();
+                await open.Task.WaitAsync(TimeSpan.FromSeconds(20));
+                for (var i = 0; i < 100 && turn.Allocations.Count == 0; i++) await Task.Delay(50);
+                if (turn.Allocations.Count == 0) throw new Exception("no connection has a place on the server, so the test would show nothing");
+
+                foreach (var (near, _) in ends) near.Client.Shutdown(SocketShutdown.Both);
+                await Task.Delay(1500);
+
+                dc1.Send("still here");
+                var got = await received.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+                if (got != "still here") throw new Exception("got: " + got);
+            }
+            finally
+            {
+                pc1.Close(); pc2.Close(); way.Stop(); turn.Stop();
+                foreach (var (near, far) in ends) { near.Dispose(); far.Dispose(); }
+            }
+        }
+
+        /// <summary>
         /// RtcPeerConnectionRoomHandler.ConfigProvider supplies each new connection's config (Swarm's tracker TURN credentials,
         /// which refresh): an offer made through a handler whose fixed config is null, with a provider returning a relay-only
         /// config with a TURN server, carries that server's relay candidate; the provider is asked once per connection.
