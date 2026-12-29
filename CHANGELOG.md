@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.5.29 (not released)
+
+On SpawnDev.SIPSorcery 10.0.26. SpawnDev.RTC.Server 2.5.29 comes with it.
+
+- **Fix (SpawnDev.RTC.Server): the STUN server told every client the server's own address instead of the client's.** Devices behind different routers that asked only this
+  server could hardly connect directly, so their data went through the relay. All earlier versions are affected. If you run your own server, update it.
+  A client in the server's own network is told the public address they share.
+- **Fix (SpawnDev.RTC.Server): TCP connections of TURN clients that had vanished stayed open for hours.** One without an allocation is closed after a minute without a message
+  (`TurnServerConfig.TcpIdleTimeoutSeconds`), and `Stop` closes them all.
+- **Fix (SpawnDev.RTC.Server): one TCP connection that failed while it was accepted ended TURN over TCP for everyone** until the server was started again.
+
 ## 2.5.28 (2026-12-29)
 
 - **Fix: an iPhone needed 26 or 51 seconds to connect.** Safari does not say that it has gathered all its addresses while one of a TURN server's addresses does not answer,

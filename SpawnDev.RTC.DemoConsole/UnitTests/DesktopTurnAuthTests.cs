@@ -1064,6 +1064,119 @@ namespace SpawnDev.RTC.DemoConsole.UnitTests
         /// it used to be processed inside the receive loop's only try, so an exception ended the loop for every client.
         /// </summary>
         [TestMethod(Timeout = 60000)]
+        public async Task TurnServer_TellsAClientItsOwnAddress()
+        {
+            // The relay's public address is another one, as behind a router. Until 2.5.27 the clients got that one, with the server's port, for their own:
+            // two of them behind different routers could not connect without the relay.
+            const string realm = "spawndev-rtc-test", user = "own-user", pass = "own-pass";
+            var port = GetFreeUdpPort();
+            using var turn = new TurnServer(new TurnServerConfig
+            {
+                ListenAddress = IPAddress.Loopback, Port = port, EnableUdp = true, EnableTcp = true,
+                RelayAddress = UnreachableRelayAddress, Username = user, Password = pass, Realm = realm,
+            });
+            turn.Start();
+            var server = new IPEndPoint(IPAddress.Loopback, port);
+            try
+            {
+                using var udp = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+                using var tcp = new TcpClient(AddressFamily.InterNetwork);
+                await tcp.ConnectAsync(server);
+                async Task<byte[]> Ask(bool overTcp, byte[] request)
+                {
+                    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                    if (!overTcp) { await udp.SendAsync(request, request.Length, server); return (await udp.ReceiveAsync(cts.Token)).Buffer; }
+                    await tcp.GetStream().WriteAsync(request, cts.Token);
+                    var head = new byte[20]; await tcp.GetStream().ReadExactlyAsync(head, cts.Token);
+                    var rest = new byte[(head[2] << 8) | head[3]]; await tcp.GetStream().ReadExactlyAsync(rest, cts.Token);
+                    return head.Concat(rest).ToArray();
+                }
+                foreach (var overTcp in new[] { false, true })
+                {
+                    var own = (IPEndPoint)(overTcp ? tcp.Client : udp.Client).LocalEndPoint!; var how = overTcp ? "TCP" : "UDP";
+                    var binding = new STUNMessage(STUNMessageTypesEnum.BindingRequest);
+                    var told = ParseXorMappedAddress(await Ask(overTcp, binding.ToByteBuffer(null, false)));
+                    Expect(own.Equals(told), $"binding over {how}: the client at {own} was told {told}");
+
+                    var first = await Ask(overTcp, new STUNMessage(STUNMessageTypesEnum.Allocate).ToByteBuffer(null, false));
+                    var challenge = STUNMessage.ParseSTUNMessage(first, first.Length);
+                    var allocate = new STUNMessage(STUNMessageTypesEnum.Allocate);
+                    allocate.Attributes.Add(new STUNAttribute(STUNAttributeTypesEnum.Username, Encoding.UTF8.GetBytes(user)));
+                    foreach (var t in new[] { STUNAttributeTypesEnum.Realm, STUNAttributeTypesEnum.Nonce }) allocate.Attributes.Add(new STUNAttribute(t, challenge.Attributes.First(x => x.AttributeType == t).Value));
+                    var second = await Ask(overTcp, allocate.ToByteBuffer(MD5.HashData(Encoding.UTF8.GetBytes($"{user}:{realm}:{pass}")), true));
+                    var answer = STUNMessage.ParseSTUNMessage(second, second.Length);
+                    Expect(answer.Header.MessageType == STUNMessageTypesEnum.AllocateSuccessResponse, $"allocate over {how}: {answer.Header.MessageType}");
+                    IPEndPoint Address(STUNAttributeTypesEnum t) { var x = new STUNXORAddressAttribute(t, answer.Attributes.First(a => a.AttributeType == t).Value, answer.Header.TransactionId); return new IPEndPoint(x.Address, x.Port); }
+                    Expect(own.Equals(Address(STUNAttributeTypesEnum.XORMappedAddress)), $"allocate over {how}: the client at {own} was told {Address(STUNAttributeTypesEnum.XORMappedAddress)}");
+                    Expect(UnreachableRelayAddress.Equals(Address(STUNAttributeTypesEnum.XORRelayedAddress).Address), $"allocate over {how}: relay at {Address(STUNAttributeTypesEnum.XORRelayedAddress)}");
+                }
+            }
+            finally { turn.Stop(); }
+        }
+
+        /// <summary>A client in the server's own network is told the public address they share, every other one the address it came from.</summary>
+        [TestMethod]
+        public Task TurnServer_ClientInTheServersNetwork_IsToldThePublicAddress()
+        {
+            foreach (var (client, relay, told) in new[]
+            {
+                ("198.51.100.7", "203.0.113.1", "198.51.100.7"), ("192.168.1.1", "203.0.113.1", "203.0.113.1"), ("10.2.3.4", "203.0.113.1", "203.0.113.1"),
+                ("172.31.0.9", "203.0.113.1", "203.0.113.1"), ("172.32.0.9", "203.0.113.1", "172.32.0.9"), ("::ffff:192.168.1.1", "203.0.113.1", "203.0.113.1"),
+                ("192.168.1.20", "192.168.1.5", "192.168.1.20"), ("192.168.1.20", "0.0.0.0", "192.168.1.20"), ("127.0.0.1", "203.0.113.1", "127.0.0.1"),
+            })
+            {
+                var got = TurnServer.ClientAddress(new IPEndPoint(IPAddress.Parse(client), 50123), IPAddress.Parse(relay));
+                Expect(got.Equals(new IPEndPoint(IPAddress.Parse(told), 50123)), $"{client} at a relay on {relay} was told {got}, not {told}");
+            }
+            return Task.CompletedTask;
+        }
+
+        /// <summary>A TCP connection without an allocation is closed after a while, one with an allocation is not. Phones that had left kept theirs for hours.</summary>
+        [TestMethod(Timeout = 60000)]
+        public async Task TurnServer_ClosesIdleTcpConnections()
+        {
+            const string realm = "spawndev-rtc-test", user = "idle-user", pass = "idle-pass";
+            var port = GetFreeUdpPort();
+            using var turn = new TurnServer(new TurnServerConfig
+            {
+                ListenAddress = IPAddress.Loopback, Port = port, EnableUdp = false, EnableTcp = true, TcpIdleTimeoutSeconds = 2,
+                RelayAddress = IPAddress.Loopback, Username = user, Password = pass, Realm = realm,
+            });
+            turn.Start();
+            try
+            {
+                using var idle = new TcpClient(); await idle.ConnectAsync(IPAddress.Loopback, port);
+                using var used = new TcpClient(); await used.ConnectAsync(IPAddress.Loopback, port);
+                async Task<STUNMessage> Ask(STUNMessage m, byte[]? key)
+                {
+                    await used.GetStream().WriteAsync(m.ToByteBuffer(key, key != null));
+                    var head = new byte[20]; await used.GetStream().ReadExactlyAsync(head);
+                    var all = head.Concat(new byte[(head[2] << 8) | head[3]]).ToArray(); await used.GetStream().ReadExactlyAsync(all.AsMemory(20));
+                    return STUNMessage.ParseSTUNMessage(all, all.Length);
+                }
+                var challenge = await Ask(new STUNMessage(STUNMessageTypesEnum.Allocate), null);
+                STUNMessage Signed(STUNMessageTypesEnum type)
+                {
+                    var m = new STUNMessage(type);
+                    m.Attributes.Add(new STUNAttribute(STUNAttributeTypesEnum.Username, Encoding.UTF8.GetBytes(user)));
+                    foreach (var t in new[] { STUNAttributeTypesEnum.Realm, STUNAttributeTypesEnum.Nonce }) m.Attributes.Add(new STUNAttribute(t, challenge.Attributes.First(x => x.AttributeType == t).Value));
+                    return m;
+                }
+                var key = MD5.HashData(Encoding.UTF8.GetBytes($"{user}:{realm}:{pass}"));
+                var made = await Ask(Signed(STUNMessageTypesEnum.Allocate), key);
+                Expect(made.Header.MessageType == STUNMessageTypesEnum.AllocateSuccessResponse, $"fixture: {made.Header.MessageType}");
+
+                var closed = idle.GetStream().ReadAsync(new byte[1]).AsTask();
+                Expect(await Task.WhenAny(closed, Task.Delay(15000)) == closed, "a connection without an allocation is still open after 15 s, with a limit of 2 s");
+                try { Expect(await closed == 0, "the server sent something"); } catch (IOException) { }
+                await Task.Delay(3000); // longer than the limit
+                var refreshed = await Ask(Signed(STUNMessageTypesEnum.Refresh), key);
+                Expect(refreshed.Header.MessageType == STUNMessageTypesEnum.RefreshSuccessResponse, $"the connection with an allocation: {refreshed.Header.MessageType}");
+            }
+            finally { turn.Stop(); }
+        }
+
+        [TestMethod(Timeout = 60000)]
         public async Task TurnServer_KeepsServing_AfterAMalformedDatagram()
         {
             const string realm = "spawndev-rtc-test", user = "bad-user", pass = "bad-pass";
