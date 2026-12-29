@@ -194,6 +194,53 @@ namespace SpawnDev.RTC.Demo.UnitTests
             }
         }
 
+        /// <summary>
+        /// A phone stops a page in the background, and its sockets can be dead when it is shown again. The tracker is asked at once when the page goes online,
+        /// comes back from the back/forward cache or is shown after more than 5 seconds, and is left alone after a short look at another tab.
+        /// </summary>
+        [TestMethod(Timeout = 60_000)]
+        public async Task Tracker_PageComesBack_AsksTheTrackerAtOnce()
+        {
+            var JS = SpawnJSRuntime.Instance;
+            var peerId = new byte[20];
+            System.Security.Cryptography.RandomNumberGenerator.Fill(peerId);
+            var url = JS.Get<string>("window.location.origin").Replace("https://", "wss://").Replace("http://", "ws://") + "/announce";
+            await using var tracker = new SpawnDev.RTC.Signaling.TrackerSignalingClient(url, peerId);
+            var answers = 0;
+            tracker.OnSwarmStats += (_, _) => Interlocked.Increment(ref answers);
+            await tracker.AnnounceAsync(SpawnDev.RTC.Signaling.RoomKey.FromString($"rtc-page-back-{Guid.NewGuid():N}"), new SpawnDev.RTC.Signaling.AnnounceOptions { Event = "started", NumWant = 0 });
+            await WaitFor(() => Volatile.Read(ref answers) == 1, 15, "the answer to the first announce");
+
+            async Task Expect(string what, int more, string script)
+            {
+                var before = Volatile.Read(ref answers);
+                JS.CallVoid("eval", script);
+                if (more > 0) await WaitFor(() => Volatile.Read(ref answers) > before, 5, $"an answer after: {what}");
+                await Task.Delay(1500);   // and no more than that
+                var got = Volatile.Read(ref answers) - before;
+                if (got != more) throw new Exception($"{what}: {got} answers, expected {more}");
+            }
+            // The page of the test stays visible: only what it says about itself changes.
+            const string Hide = "Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange'));";
+            const string Show = "delete document.visibilityState; document.dispatchEvent(new Event('visibilitychange'));";
+            try
+            {
+                await Expect("nothing happened", 0, "0");
+                await Expect("online", 1, "window.dispatchEvent(new Event('online'))");
+                await Expect("shown from the back/forward cache", 1, "window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))");
+                await Expect("an ordinary pageshow", 0, "window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: false }))");
+                await Expect("hidden", 0, Hide);
+                await Expect("shown after a short look elsewhere", 0, Show);
+                await Expect("hidden again", 0, Hide);
+                await Task.Delay(5000);
+                await Expect("shown after a while, and online", 1, Show + "window.dispatchEvent(new Event('online'))");
+                await Expect("hidden a third time", 0, Hide);
+                await Task.Delay(5000);
+                await Expect("shown after a while", 1, Show);
+            }
+            finally { JS.CallVoid("eval", "delete document.visibilityState"); }
+        }
+
         private record ChatState(bool Joined, int PeerCount, int OpenChannels, string? LastIncoming, int IncomingCount);
 
         // SpawnJS marshals nothing through JSON and has no JsonElement marshaller, so the state

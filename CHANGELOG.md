@@ -2,6 +2,9 @@
 
 ## 2.5.26 (not released)
 
+- **Fix: a phone that was in the background or without a network found nobody for minutes.** Its connection to the tracker was dead but looked open, or the next
+  attempt was up to 5 minutes away. `TrackerSignalingClient` now checks the connection when the page is shown again or goes online, and on the desktop when a network
+  address changes or the computer wakes up: no answer within 5 seconds, and it connects again. `CheckConnection()` does the same when an app knows better.
 - **New (SpawnDev.RTC.Server): the tracker also answers BitTorrent clients over HTTP** (`TrackerServerOptions.HttpTracker`, in the ServerApp
   `RTC__HttpTracker__Enabled=true`; off by default): announce with compact IPv4 and IPv6 peers, partial seeds, and scrape. See `Docs/run-a-tracker.md`.
 - **New (SpawnDev.RTC.Server): and over UDP** (BEP 15; `app.UseRtcUdpTracker(tracker, 6969)`, in the ServerApp `RTC__UdpTracker__Port=6969`; off by default).

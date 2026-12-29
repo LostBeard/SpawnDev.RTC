@@ -177,6 +177,7 @@ public sealed class TrackerSignalingClient : ISignalingClient
         AnnounceUrl = announceUrl;
         LocalPeerId = (byte[])peerId.Clone();
         _peerIdBinary = ToBinaryString(LocalPeerId);
+        NetworkWatch.Changed += CheckConnection;
         _ = OpenSocketAsync();
     }
 
@@ -351,6 +352,10 @@ public sealed class TrackerSignalingClient : ISignalingClient
     private async Task OpenSocketAsync()
     {
         if (Destroyed) return;
+        // One attempt at a time: the timer and CheckConnection can both ask for one.
+        var attempt = CancellationTokenSource.CreateLinkedTokenSource(_lifetimeCts.Token);
+        if (Interlocked.CompareExchange(ref _attempt, attempt, null) != null) { attempt.Dispose(); return; }
+        _attemptAt = Environment.TickCount64;
         try
         {
             if (VerboseLogging) Console.WriteLine($"[TrackerSignaling] Connecting to {AnnounceUrl}...");
@@ -359,9 +364,10 @@ public sealed class TrackerSignalingClient : ISignalingClient
             _readCts = new CancellationTokenSource();
             var ws = _ws;
             // The token, because disposing a desktop ClientWebSocket does not end a connect in progress.
-            await ws.ConnectAsync(new Uri(AnnounceUrl), _lifetimeCts.Token).ConfigureAwait(false);
+            await ws.ConnectAsync(new Uri(AnnounceUrl), attempt.Token).ConfigureAwait(false);
             if (Destroyed) { ws.Dispose(); return; }
             _connected = true;
+            Interlocked.CompareExchange(ref _attempt, null, attempt); // after _connected: CheckConnection sees one of the two
             if (VerboseLogging) Console.WriteLine($"[TrackerSignaling] Connected to {AnnounceUrl}");
 
             var wasReconnecting = Reconnecting;
@@ -371,7 +377,7 @@ public sealed class TrackerSignalingClient : ISignalingClient
             Retries = 0;
 
             OnConnected?.Invoke();
-            _ = ReadLoopAsync(_readCts.Token);
+            _ = ReadLoopAsync(ws, _readCts.Token);
 
             (RoomKey room, AnnounceOptions opts)[] pending;
             lock (_pendingAnnounces)
@@ -398,22 +404,67 @@ public sealed class TrackerSignalingClient : ISignalingClient
         catch (Exception ex)
         {
             if (Destroyed) return;   // disposed while connecting: that is what ended the attempt
+            Interlocked.CompareExchange(ref _attempt, null, attempt);
             OnWarning?.Invoke($"WebSocket connect failed: {ex.Message}");
             StartReconnectTimer();
         }
     }
 
-    private async Task ReadLoopAsync(CancellationToken ct)
+    private CancellationTokenSource? _attempt; // the connect in progress
+    private long _attemptAt, _received;
+    private int _checking;
+
+    /// <summary>How long the tracker may take to answer an announce before <see cref="CheckConnection"/> gives the socket up.</summary>
+    internal TimeSpan AnswerTimeout { get; set; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// Call it when the network came back or changed. It is called by itself when the page is shown again after a while or goes online, and on the desktop
+    /// when an address changes or the computer wakes up. A client that waits for its next attempt makes it now, with quick attempts after it. A
+    /// connected one announces its rooms, and connects again if no answer comes: a socket whose network is gone can look open for minutes.
+    /// </summary>
+    public void CheckConnection()
+    {
+        if (Destroyed) return;
+        if (_connected) { _ = CheckSocketAsync(); return; }
+        Retries = 0;
+        var attempt = Volatile.Read(ref _attempt);
+        if (attempt == null) { if (Reconnecting && !_connected) { _reconnectTimer?.Dispose(); _ = OpenSocketAsync(); } }
+        // One that began on the network of before can hang for minutes. Its end starts the timer of a quick attempt.
+        else if (Environment.TickCount64 - Volatile.Read(ref _attemptAt) > 3_000) { try { attempt.Cancel(); } catch (ObjectDisposedException) { } }
+    }
+
+    private async Task CheckSocketAsync()
+    {
+        if (_ws is not { } ws || _lastAnnounceOptions.IsEmpty) return; // without a room there is nothing that the tracker would answer
+        if (Interlocked.Exchange(ref _checking, 1) == 1) return;
+        try
+        {
+            var before = Volatile.Read(ref _received);
+            var announced = ReAnnounceAllAsync();
+            _ = announced.ContinueWith(t => t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+            var until = Environment.TickCount64 + (long)AnswerTimeout.TotalMilliseconds;
+            while (Environment.TickCount64 < until)
+            {
+                if (Destroyed || !ReferenceEquals(_ws, ws) || Volatile.Read(ref _received) != before) return;
+                await Task.Delay(100).ConfigureAwait(false);
+            }
+            OnWarning?.Invoke("The tracker does not answer any more: connecting again.");
+            OnSocketClose(ws, atOnce: true);
+        }
+        finally { Volatile.Write(ref _checking, 0); }
+    }
+
+    private async Task ReadLoopAsync(ClientWebSocket ws, CancellationToken ct)
     {
         var buffer = new byte[64 * 1024];
         try
         {
-            while (!ct.IsCancellationRequested && _ws?.State == WebSocketState.Open)
+            while (!ct.IsCancellationRequested && ws.State == WebSocketState.Open)
             {
-                var result = await _ws.ReceiveAsync(new ArraySegment<byte>(buffer), ct).ConfigureAwait(false);
+                var result = await ws.ReceiveAsync(new ArraySegment<byte>(buffer), ct).ConfigureAwait(false);
                 if (result.MessageType == WebSocketMessageType.Close)
                 {
-                    OnSocketClose();
+                    OnSocketClose(ws);
                     return;
                 }
 
@@ -421,20 +472,22 @@ public sealed class TrackerSignalingClient : ISignalingClient
                 ms.Write(buffer, 0, result.Count);
                 while (!result.EndOfMessage)
                 {
-                    result = await _ws.ReceiveAsync(new ArraySegment<byte>(buffer), ct).ConfigureAwait(false);
+                    result = await ws.ReceiveAsync(new ArraySegment<byte>(buffer), ct).ConfigureAwait(false);
                     ms.Write(buffer, 0, result.Count);
                 }
 
                 var json = Encoding.UTF8.GetString(ms.ToArray());
+                Interlocked.Increment(ref _received);
                 OnSocketData(json);
             }
+            if (!ct.IsCancellationRequested) OnSocketClose(ws);
         }
-        catch (OperationCanceledException) { }
-        catch (WebSocketException) { OnSocketClose(); }
+        catch (OperationCanceledException) { if (!ct.IsCancellationRequested) OnSocketClose(ws); }
+        catch (WebSocketException) { OnSocketClose(ws); }
         catch (Exception ex)
         {
             OnWarning?.Invoke($"WebSocket read error: {ex.Message}");
-            OnSocketClose();
+            OnSocketClose(ws);
         }
     }
 
@@ -725,9 +778,12 @@ public sealed class TrackerSignalingClient : ISignalingClient
         }
     }
 
-    private void OnSocketClose()
+    private void OnSocketClose(ClientWebSocket ws, bool atOnce = false)
     {
-        if (Destroyed) return;
+        // Once for each socket: the read loop and CheckConnection can both see its end.
+        if (Destroyed || Interlocked.CompareExchange(ref _ws, null, ws) != ws) return;
+        try { ws.Abort(); } catch { }
+        ws.Dispose();
         if (_connected)
         {
             _connected = false;
@@ -736,7 +792,8 @@ public sealed class TrackerSignalingClient : ISignalingClient
             if (_ready.Task.IsCompleted) _ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             OnDisconnected?.Invoke();
         }
-        StartReconnectTimer();
+        if (atOnce) Retries = 0;
+        StartReconnectTimer(atOnce);
     }
 
     // ========================
@@ -758,11 +815,11 @@ public sealed class TrackerSignalingClient : ISignalingClient
         _ => RandomNumberGenerator.GetInt32(ReconnectVariance) + (int)Math.Min(Math.Pow(2, attempt - 2) * ReconnectMinimum, ReconnectMaximum),
     };
 
-    private void StartReconnectTimer()
+    private void StartReconnectTimer(bool atOnce = false)
     {
         if (Destroyed) return;
         Retries++;
-        int ms = ReconnectDelayOverride is { } fixedDelay ? (int)fixedDelay.TotalMilliseconds :
+        int ms = atOnce ? 0 : ReconnectDelayOverride is { } fixedDelay ? (int)fixedDelay.TotalMilliseconds :
                  ReconnectDelayMs(Retries);
 
         Reconnecting = true;
@@ -866,6 +923,7 @@ public sealed class TrackerSignalingClient : ISignalingClient
         if (Destroyed) return;
         Destroyed = true;
         _connected = false;
+        NetworkWatch.Changed -= CheckConnection;
 
         _reconnectTimer?.Dispose();
         _announceTimer?.Dispose();
