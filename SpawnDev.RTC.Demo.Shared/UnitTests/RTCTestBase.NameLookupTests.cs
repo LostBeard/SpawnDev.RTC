@@ -56,6 +56,7 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
         public async Task NameLookup_FirstOneFails_LeavesTheRelay()
         {
             if (!OperatingSystem.IsBrowser()) throw new UnsupportedTestException("only a browser hides addresses behind names");
+            if (BrowserIs("Firefox")) throw new UnsupportedTestException("Firefox stays with the first way that works");
             var peerId = new byte[20];
             System.Security.Cryptography.RandomNumberGenerator.Fill(peerId);
             var tracker = new TrackerSignalingClient("wss://hub.spawndev.com:44365/announce", peerId);
@@ -87,6 +88,31 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
                 try { await tracker.AnnounceAsync(room, new AnnounceOptions { Event = "stopped", NumWant = 0 }); } catch { }
                 await tracker.DisposeAsync();
             }
+        }
+
+        /// <summary>
+        /// Firefox ends its search for addresses with an empty one, "there will be no more". That is not reported as a new address, and a connection that is given one, from
+        /// a page that passes it on, connects all the same.
+        /// </summary>
+        [TestMethod(Timeout = 60000)]
+        public async Task EmptyCandidate_IsNoCandidate()
+        {
+            using var a = RTCPeerConnectionFactory.Create();
+            using var b = RTCPeerConnectionFactory.Create();
+            var empty = 0;
+            var channel = a.CreateDataChannel("x");
+            var open = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            channel.OnOpen += () => open.TrySetResult();
+            a.OnIceCandidate += c => { if (string.IsNullOrEmpty(c?.Candidate)) empty++; };
+            b.OnIceCandidate += c => { if (string.IsNullOrEmpty(c?.Candidate)) empty++; };
+            await a.SetLocalDescription(await a.CreateOffer());
+            await b.SetRemoteDescription(new RTCSessionDescriptionInit { Type = "offer", Sdp = (await a.WaitForCandidatesAsync(null))! });
+            await b.AddIceCandidate(new RTCIceCandidateInit { Candidate = "", SdpMid = "0", SdpMLineIndex = 0 });
+            await b.SetLocalDescription(await b.CreateAnswer());
+            await a.SetRemoteDescription(new RTCSessionDescriptionInit { Type = "answer", Sdp = (await b.WaitForCandidatesAsync(null))! });
+            await a.AddIceCandidate(new RTCIceCandidateInit { Candidate = "", SdpMid = "0", SdpMLineIndex = 0 });
+            if (await Task.WhenAny(open.Task, Task.Delay(15000)) != open.Task) throw new Exception($"not open after 15 s: {a.IceConnectionState} / {b.IceConnectionState}");
+            if (empty > 0) throw new Exception($"{empty} empty candidates were reported");
         }
 
         /// <summary>The names in a description come with what the browser needs to take them again: the part they belong to and its user name.</summary>

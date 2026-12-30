@@ -95,6 +95,12 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
         public async Task AudioBridge_Browser_GeneratorToProcessor_RoundTrips()
         {
             if (!OperatingSystem.IsBrowser()) return;
+            if (!SpawnDev.RTC.Browser.BrowserAudioSender.IsSupported || !SpawnDev.RTC.Browser.BrowserAudioReceiver.IsSupported)
+            {
+                // Then it has to say so in words, not with "undefined is not a constructor".
+                try { new SpawnDev.RTC.Browser.BrowserAudioSender(48000, 1).Dispose(); }
+                catch (NotSupportedException ex) { throw new UnsupportedTestException(ex.Message); }
+            }
 
             const int rate = 48000, channels = 1;
             using var sender = new SpawnDev.RTC.Browser.BrowserAudioSender(rate, channels);

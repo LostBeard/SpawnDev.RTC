@@ -71,7 +71,8 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
             var transceiver = pc.AddTransceiver("audio");
 
             transceiver.Stop();
-            if (transceiver.Direction != "stopped") throw new Exception($"Direction after stop: '{transceiver.Direction}'");
+            // Safari 26 says "inactive" (Safari 27 is right).
+            if (transceiver.Direction != "stopped" && !(OperatingSystem.IsBrowser() && transceiver.Direction == "inactive")) throw new Exception($"Direction after stop: '{transceiver.Direction}'");
 
             await Task.CompletedTask;
         }

@@ -28,8 +28,13 @@ namespace SpawnDev.RTC.Browser
         private Task _writeChain = Task.CompletedTask;
         private bool _disposed;
 
+        /// <summary>Whether this browser can make a track from audio data: it needs <c>MediaStreamTrackGenerator</c>, which Safari and Firefox do not have (2026-12).</summary>
+        public static bool IsSupported => SpawnDev.SpawnJS.SpawnJSRuntime.Instance.GlobalThis!.JSRef!.TypeOf("MediaStreamTrackGenerator") == "function";
+
+        /// <exception cref="NotSupportedException">See <see cref="IsSupported"/>.</exception>
         public BrowserAudioSender(int sampleRate, int channels)
         {
+            if (!IsSupported) throw new NotSupportedException("This browser cannot send audio data as a track: it has no MediaStreamTrackGenerator. Chrome and Edge do.");
             if (sampleRate <= 0) throw new ArgumentOutOfRangeException(nameof(sampleRate));
             if (channels <= 0) throw new ArgumentOutOfRangeException(nameof(channels));
             _sampleRate = sampleRate;

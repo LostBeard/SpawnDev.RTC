@@ -232,6 +232,7 @@ namespace SpawnDev.RTC.Desktop
 
         public Task AddIceCandidate(RTCIceCandidateInit candidate)
         {
+            if (string.IsNullOrEmpty(candidate.Candidate)) return Task.CompletedTask;   // "there will be no more" (Firefox sends it)
             var sipCandidate = new SIPSorcery.Net.RTCIceCandidateInit
             {
                 candidate = candidate.Candidate,

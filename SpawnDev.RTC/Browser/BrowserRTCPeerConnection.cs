@@ -568,9 +568,11 @@ namespace SpawnDev.RTC.Browser
             using var _ = e;
             using var jsCandidate = e.Candidate;
             if (jsCandidate == null) return;
+            var candidate = jsCandidate.Candidate;
+            if (string.IsNullOrEmpty(candidate)) return;   // Firefox: "there will be no more", which is no candidate
             OnIceCandidate?.Invoke(new RTCIceCandidateInit
             {
-                Candidate = jsCandidate.Candidate,
+                Candidate = candidate,
                 SdpMid = jsCandidate.SdpMid,
                 SdpMLineIndex = jsCandidate.SdpMLineIndex,
                 UsernameFragment = jsCandidate.UsernameFragment,

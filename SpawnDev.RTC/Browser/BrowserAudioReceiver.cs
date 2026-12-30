@@ -23,9 +23,14 @@ namespace SpawnDev.RTC.Browser
 
         public event Action<AudioPcmFrame>? OnPcmFrame;
 
+        /// <summary>Whether this browser can read a track's audio data: it needs <c>MediaStreamTrackProcessor</c>, which Safari and Firefox do not have for pages (2026-12).</summary>
+        public static bool IsSupported => SpawnDev.SpawnJS.SpawnJSRuntime.Instance.GlobalThis!.JSRef!.TypeOf("MediaStreamTrackProcessor") == "function";
+
+        /// <exception cref="NotSupportedException">See <see cref="IsSupported"/>.</exception>
         public BrowserAudioReceiver(BrowserRTCMediaStreamTrack track)
         {
             if (track is null) throw new ArgumentNullException(nameof(track));
+            if (!IsSupported) throw new NotSupportedException("This browser cannot read the audio data of a track: it has no MediaStreamTrackProcessor. Chrome and Edge do.");
             _processor = new MediaStreamTrackProcessor(new MediaStreamTrackProcessorOptions { Track = track.NativeTrack });
             _reader = _processor.Readable.GetReader();
         }

@@ -73,7 +73,7 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
             // After the DC opens, dataChannelsOpened must reflect it. Snapshot semantics
             // on Desktop, cumulative on Browser - both are >= 1 here.
             var opened = Convert.ToInt64(pcEntry.Values["dataChannelsOpened"] ?? 0L);
-            if (opened < 1)
+            if (opened < 1 && !BrowserIs("Firefox"))   // Firefox 162 has the counter and leaves it at 0
                 throw new Exception($"Expected dataChannelsOpened >= 1 after opening a DC, got {opened}");
 
             // ---- Transport entry: every implementation should emit at least one ----

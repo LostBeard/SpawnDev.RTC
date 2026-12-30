@@ -100,12 +100,13 @@ namespace SpawnDev.RTC.Demo.UnitTests
         public async Task ChatDemo_TextChat_RoundTrips_BetweenTwoIframes()
         {
             var JS = SpawnJSRuntime.Instance;
+            if (BrowserIs("Mobile")) throw new UnsupportedTestException("a second window would send this page to the background, where a phone stops it");
 
             var room = "testroom-" + Guid.NewGuid().ToString("N")[..8];
             // Use the test server's embedded tracker (mounted via UseRtcSignaling) instead of
             // the live openwebtorrent.com tracker - faster, deterministic, no internet dep.
             var origin = JS.Get<string>("window.location.origin");
-            var tracker = origin.Replace("https://", "wss://").Replace("http://", "ws://") + "/announce";
+            var tracker = AtHome ? origin.Replace("https://", "wss://").Replace("http://", "ws://") + "/announce" : "wss://hub.spawndev.com:44365/announce";
             var idA = "A" + Guid.NewGuid().ToString("N")[..6];
             var idB = "B" + Guid.NewGuid().ToString("N")[..6];
             var pingFromA = $"PING-FROM-{idA}";
@@ -144,7 +145,12 @@ namespace SpawnDev.RTC.Demo.UnitTests
             using var winA = JS.Call<string, string, string, Window>("window.open", urlA, "_blank", "width=320,height=240");
             using var winB = JS.Call<string, string, string, Window>("window.open", urlB, "_blank", "width=320,height=240");
             if (winA == null || winB == null)
+            {
+                winA?.Close();
+                winB?.Close();
+                if (!AtHome) throw new UnsupportedTestException("the browser opens no window without a click");
                 throw new Exception("window.open returned null - popup blocked?");
+            }
 
             try
             {
@@ -204,7 +210,7 @@ namespace SpawnDev.RTC.Demo.UnitTests
             var JS = SpawnJSRuntime.Instance;
             var peerId = new byte[20];
             System.Security.Cryptography.RandomNumberGenerator.Fill(peerId);
-            var url = JS.Get<string>("window.location.origin").Replace("https://", "wss://").Replace("http://", "ws://") + "/announce";
+            var url = AtHome ? JS.Get<string>("window.location.origin").Replace("https://", "wss://").Replace("http://", "ws://") + "/announce" : "wss://hub.spawndev.com:44365/announce";
             await using var tracker = new SpawnDev.RTC.Signaling.TrackerSignalingClient(url, peerId);
             var answers = 0;
             tracker.OnSwarmStats += (_, _) => Interlocked.Increment(ref answers);

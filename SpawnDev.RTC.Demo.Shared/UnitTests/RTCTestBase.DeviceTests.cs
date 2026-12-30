@@ -24,8 +24,9 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
 
                 foreach (var device in devices)
                 {
-                    if (string.IsNullOrEmpty(device.DeviceId))
-                        throw new Exception("Device has empty DeviceId");
+                    // Before the page may use the microphone or the camera a browser hides both, id and label (Safari does).
+                    if (string.IsNullOrEmpty(device.DeviceId) && !string.IsNullOrEmpty(device.Label))
+                        throw new Exception($"Device '{device.Label}' has an empty DeviceId");
                     if (string.IsNullOrEmpty(device.Kind))
                         throw new Exception("Device has empty Kind");
                     if (device.Kind != "videoinput" && device.Kind != "audioinput" && device.Kind != "audiooutput")
