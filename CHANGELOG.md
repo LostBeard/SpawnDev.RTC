@@ -16,7 +16,7 @@ On SpawnDev.SIPSorcery 10.0.26. SpawnDev.RTC.Server 2.5.29 comes with it.
   The DTLS handshake has a thread of its own too. And connections made at the same time ask the system for its network adapters once, not each of them two or three times.
 - **Fix (browser): two pages in one network now and then never connected.** A page's own address is hidden behind a name that the other browser has to look up. Chrome tries that once, and
   when it failed the connection stayed "new" for good. That happened to connections started 120 s after the name had been announced, when Chrome forgets it. The names are looked up again after
-  1.5, 4, 8 and 14 s while there is no connection.
+  3, 7 and 13 s while there is no connection.
 - **New: `AnnounceOptions.NumWantNow`** is asked before each regular announce how many offers it should carry.
 - **Fix: after a tracker was away for a minute, its clients could stay away for many more.** From the third attempt on they waited 20 s to over 5 min, later up to an hour. Now at most 20 s
   between attempts for the first minutes, 40 s up to a quarter of an hour, then at most 7.5 min; a tracker that never worked is still asked less and less often.
