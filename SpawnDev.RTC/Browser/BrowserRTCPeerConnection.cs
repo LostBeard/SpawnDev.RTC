@@ -308,11 +308,82 @@ namespace SpawnDev.RTC.Browser
 
         public async Task SetRemoteDescription(RTCSessionDescriptionInit description)
         {
-            var jsDesc = new RTCSessionDescription { Type = description.Type, Sdp = description.Sdp };
+            var names = NamedAddresses(description.Sdp).ToList();
+            var sdp = LosesNames ? string.Join("\n", description.Sdp.Split('\n').Where(l => !l.StartsWith("a=candidate:") || !IsName(l))) : description.Sdp;
+            var jsDesc = new RTCSessionDescription { Type = description.Type, Sdp = sdp };
             await NativeConnection.SetRemoteDescription(jsDesc);
+            foreach (var name in names) LookAgainLater(name);
         }
 
         public async Task AddIceCandidate(RTCIceCandidateInit candidate)
+        {
+            var named = IsName(candidate.Candidate);
+            if (!named || !LosesNames) await AddNativeCandidate(candidate);
+            if (named) LookAgainLater(candidate);
+        }
+
+        // A page's own addresses are hidden behind names (<guid>.local) that the other page's browser looks up on the local network. Chrome asks once, with a time
+        // limit, and drops the address when the question or the answer is lost: the connection then stays "new" for good (2026-12-29: four at once, two minutes after
+        // the name had been announced, which is how long Chrome remembers it). An address that is given again is looked up again.
+        private static readonly int[] LookAgainAfterMs = { 4000, 4000, 6000 };
+        private readonly List<RTCIceCandidateInit> _names = new();
+        private bool _looksAgain;
+        internal static int NamesLookedUpAgain;
+        internal static bool LosesNames; // tests: as if every first lookup had failed
+        internal static Func<string, bool> IsName = DefaultIsName;
+        internal static bool DefaultIsName(string candidate) => candidate.Contains(".local ", StringComparison.OrdinalIgnoreCase);
+
+        internal static IEnumerable<RTCIceCandidateInit> NamedAddresses(string? sdp)
+        {
+            if (sdp == null) yield break;
+            string? mid = null, user = null, sessionUser = null;
+            var section = -1;
+            var found = new List<string>();
+            foreach (var line in sdp.Split('\n').Select(l => l.TrimEnd('\r')).Append("m="))
+            {
+                if (line.StartsWith("m="))
+                {
+                    foreach (var c in found) yield return new RTCIceCandidateInit { Candidate = c, SdpMid = mid, SdpMLineIndex = section, UsernameFragment = user ?? sessionUser };
+                    found.Clear();
+                    (mid, user) = (null, null);
+                    section++;
+                }
+                else if (line.StartsWith("a=mid:")) mid = line[6..];
+                else if (line.StartsWith("a=ice-ufrag:")) { if (section < 0) sessionUser = line[12..]; else user = line[12..]; }
+                else if (section >= 0 && line.StartsWith("a=candidate:") && IsName(line)) found.Add(line[2..]);
+            }
+        }
+
+        private void LookAgainLater(RTCIceCandidateInit name)
+        {
+            if (_disposed || IceConnectionState is not ("new" or "checking")) return;
+            _names.Add(name);
+            if (_looksAgain) return;
+            _looksAgain = true;
+            _ = LookAgainAsync();
+        }
+
+        private async Task LookAgainAsync()
+        {
+            try
+            {
+                foreach (var wait in LookAgainAfterMs)
+                {
+                    await Task.Delay(wait);
+                    foreach (var name in _names.ToArray())
+                    {
+                        if (_disposed || IceConnectionState is not ("new" or "checking")) return;
+                        NamesLookedUpAgain++;
+                        try { await AddNativeCandidate(name); }
+                        catch when (!_disposed) { } // from before a new description, for example
+                    }
+                }
+            }
+            catch { } // closed meanwhile
+            finally { _names.Clear(); _looksAgain = false; }
+        }
+
+        private async Task AddNativeCandidate(RTCIceCandidateInit candidate)
         {
             var jsCandidate = new RTCIceCandidate(new RTCIceCandidateInfo
             {
