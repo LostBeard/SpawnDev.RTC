@@ -65,6 +65,7 @@ namespace SpawnDev.RTC.Browser
                     RtcMuxPolicy = config.RtcpMuxPolicy,
                 };
                 NativeConnection = new RTCPeerConnection(jsConfig);
+                _relayOnly = config.IceTransportPolicy == "relay";
             }
             else
             {
@@ -326,9 +327,11 @@ namespace SpawnDev.RTC.Browser
         // limit, and drops the address when the question or the answer is lost: the connection then stays "new" for good (2026-12-29: four at once, two minutes after
         // the name had been announced, which is how long Chrome remembers it). An address that is given again is looked up again.
         // Chrome's limit is 3 s, and a question asked before that joins the one that is about to fail.
+        // With a TURN server the pair connects all the same, but through the relay, although both are in one network: it moves to the direct way once the address is known.
         private static readonly int[] LookAgainAfterMs = { 3200, 4000, 6000 };
         private readonly List<RTCIceCandidateInit> _names = new();
         private bool _looksAgain;
+        private readonly bool _relayOnly;
         internal static int NamesLookedUpAgain;
         internal static bool LosesNames; // tests: as if every first lookup had failed
         internal static Func<string, bool> IsName = DefaultIsName;
@@ -357,7 +360,7 @@ namespace SpawnDev.RTC.Browser
 
         private void LookAgainLater(RTCIceCandidateInit name)
         {
-            if (_disposed || IceConnectionState is not ("new" or "checking")) return;
+            if (_disposed || _relayOnly) return;
             _names.Add(name);
             if (_looksAgain) return;
             _looksAgain = true;
@@ -371,9 +374,11 @@ namespace SpawnDev.RTC.Browser
                 foreach (var wait in LookAgainAfterMs)
                 {
                     await Task.Delay(wait);
+                    if (_disposed) return;
+                    if (IceConnectionState is "connected" or "completed" && await GetSelectedRouteAsync() is not { IsRelayed: true }) return;
                     foreach (var name in _names.ToArray())
                     {
-                        if (_disposed || IceConnectionState is not ("new" or "checking")) return;
+                        if (_disposed || IceConnectionState is not ("new" or "checking" or "connected" or "completed")) return;
                         NamesLookedUpAgain++;
                         try { await AddNativeCandidate(name); }
                         catch when (!_disposed) { } // from before a new description, for example

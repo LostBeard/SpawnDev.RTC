@@ -1,4 +1,5 @@
 using SpawnDev.RTC.Browser;
+using SpawnDev.RTC.Signaling;
 using SpawnDev.UnitTesting;
 
 namespace SpawnDev.RTC.Demo.Shared.UnitTests
@@ -48,6 +49,44 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
             await a.SetRemoteDescription(new RTCSessionDescriptionInit { Type = "answer", Sdp = (await b.WaitForCandidatesAsync(null))! });
             if (await Task.WhenAny(open.Task, Task.Delay(15000)) != open.Task)
                 throw new Exception($"complete descriptions: not open after 15 s, {a.IceConnectionState} / {b.IceConnectionState}");
+        }
+
+        /// <summary>With a TURN server such a pair connects through the relay. It moves to the direct way once the address is known, and used to stay on the relay for good.</summary>
+        [TestMethod(Timeout = 90000)]
+        public async Task NameLookup_FirstOneFails_LeavesTheRelay()
+        {
+            if (!OperatingSystem.IsBrowser()) throw new UnsupportedTestException("only a browser hides addresses behind names");
+            var peerId = new byte[20];
+            System.Security.Cryptography.RandomNumberGenerator.Fill(peerId);
+            var tracker = new TrackerSignalingClient("wss://hub.spawndev.com:44365/announce", peerId);
+            var room = RoomKey.FromString($"rtc-name-relay-{Guid.NewGuid():N}");
+            IRTCPeerConnection? pc1 = null, pc2 = null;
+            BrowserRTCPeerConnection.IsName = c => c.Contains(" typ ") && !c.Contains(" typ relay"); // only the relay is known at first
+            BrowserRTCPeerConnection.LosesNames = true;
+            try
+            {
+                var creds = await tracker.PrepareTurnAsync(room, TimeSpan.FromSeconds(15)) ?? throw new Exception("the hub issued no TURN credentials");
+                (pc1, pc2) = await ConnectPairAsync(new RTCPeerConnectionConfig().WithTurn(creds), 20000);
+                var (r1, r2) = (await WaitForRouteAsync(pc1, "pc1"), await WaitForRouteAsync(pc2, "pc2"));
+                if (!r1.IsRelayed || !r2.IsRelayed) throw new Exception($"the pair was not on the relay at first, so this tests nothing: {r1} / {r2}");
+                // The side that answered moves over when data reaches it the new way, so something has to be sent, as an app does.
+                var traffic = pc1.CreateDataChannel("traffic");
+                for (var until = DateTime.UtcNow.AddSeconds(20); r1.IsRelayed || r2.IsRelayed; (r1, r2) = (await WaitForRouteAsync(pc1, "pc1"), await WaitForRouteAsync(pc2, "pc2")))
+                {
+                    if (DateTime.UtcNow > until) throw new Exception($"still on the relay after 20 s: {r1} / {r2}");
+                    if (traffic.ReadyState == "open") traffic.Send("x");
+                    await Task.Delay(250);
+                }
+            }
+            finally
+            {
+                BrowserRTCPeerConnection.LosesNames = false;
+                BrowserRTCPeerConnection.IsName = BrowserRTCPeerConnection.DefaultIsName;
+                pc1?.Dispose();
+                pc2?.Dispose();
+                try { await tracker.AnnounceAsync(room, new AnnounceOptions { Event = "stopped", NumWant = 0 }); } catch { }
+                await tracker.DisposeAsync();
+            }
         }
 
         /// <summary>The names in a description come with what the browser needs to take them again: the part they belong to and its user name.</summary>
