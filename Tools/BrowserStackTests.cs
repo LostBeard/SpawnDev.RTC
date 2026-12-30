@@ -8,6 +8,8 @@
 // without a STUN server, with plain JavaScript too. The tests run with the address not hidden for that reason.
 //   RTC_TUNNEL=<port>: the page is served on this computer (https://localhost:<port>), through BrowserStack's tunnel, which gives them this port and nothing else. RTC_TESTS then says
 //   which page, such as https://localhost:5588/tests. On an iPhone the same address is https://bs-local.com:<port>. BROWSERSTACK_LOCAL: the program of the tunnel.
+//   Behind the tunnel, Safari 18 refuses a second WebSocket to a server while the first is open (code 1006), whatever the server: tests with two devices that do not start together fail there.
+//   The same is known of iOS 26.1 with iCloud Private Relay (WebKit bug 302561, fixed in iOS 26.3). iPhones refuse our test certificate through the tunnel.
 //   RTC_TESTS: another address of the test page. RTC_RESULTS: a folder for one JSON file per target.
 // Credentials: BROWSERSTACK_USERNAME and BROWSERSTACK_ACCESS_KEY, of this process or of this Windows user. They are never printed.
 using System.Diagnostics;
