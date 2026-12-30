@@ -6,6 +6,8 @@
 //   dotnet run Tools/BrowserStackTests.cs "<target>|<target>" [name part,...]    a target: Safari;latest;OS X;Tahoe  or a phone: iPhone 17;26   (at most 5 at once: check the board)
 // On their newer Macs Firefox cannot look up the .local name it hides its own address behind (most likely macOS's permission for the local network), so two connections in one page fail there
 // without a STUN server, with plain JavaScript too. The tests run with the address not hidden for that reason.
+//   RTC_TUNNEL=<port>: the page is served on this computer (https://localhost:<port>), through BrowserStack's tunnel, which gives them this port and nothing else. RTC_TESTS then says
+//   which page, such as https://localhost:5588/tests. On an iPhone the same address is https://bs-local.com:<port>. BROWSERSTACK_LOCAL: the program of the tunnel.
 //   RTC_TESTS: another address of the test page. RTC_RESULTS: a folder for one JSON file per target.
 // Credentials: BROWSERSTACK_USERNAME and BROWSERSTACK_ACCESS_KEY, of this process or of this Windows user. They are never printed.
 using System.Diagnostics;
@@ -51,6 +53,8 @@ if (args[0] == "list")
 
 var page = Environment.GetEnvironmentVariable("RTC_TESTS") ?? "https://lostbeard.github.io/SpawnDev.RTC/tests";
 var filter = args.Length > 1 ? args[1].Split(',', StringSplitOptions.RemoveEmptyEntries) : [];
+var port = Environment.GetEnvironmentVariable("RTC_TUNNEL");
+using var tunnel = port is { Length: > 0 } ? await Tunnel.StartAsync(int.Parse(port)) : null;
 var failed = await Task.WhenAll(args[0].Split('|').Select(target => RunAsync(target.Trim())));
 return failed.Sum() == 0 ? 0 : 1;
 
@@ -62,10 +66,15 @@ async Task<int> RunAsync(string target)
     var bad = 0;
     try
     {
-        await web.StartAsync(target.Split(';'));
-        await web.PostAsync("url", new { url = page });
-        for (; !(await web.RunAsync("return !!document.querySelector('table.unit-test-ready')")).GetBoolean(); await Task.Delay(1000))
+        await web.StartAsync(target.Split(';'), tunnel?.Name);
+        await web.PostAsync("url", new { url = tunnel is not null && target.StartsWith("iP") ? page.Replace("//localhost:", "//bs-local.com:") : page });
+        for (; (await web.RunAsync("return !!document.querySelector('table.unit-test-ready')")).ValueKind != JsonValueKind.True; await Task.Delay(1000))
+        {
+            // Safari warns of the certificate of our tests, whatever "acceptInsecureCerts" says. This is BrowserStack's own command for "visit this website".
+            if (tunnel is not null && (await web.RunAsync("return document.body?.innerText.includes('Connection Is Not Private') ?? false")).ValueKind == JsonValueKind.True)
+                await web.RunAsync("browserstack_executor: {\"action\": \"acceptSsl\"}");
             if (clock.Elapsed.TotalSeconds > 180) throw new TimeoutException("the test page did not start: " + (await web.RunAsync("return document.body.innerText.slice(0, 300)")).GetString());
+        }
         said.AppendLine("   " + (await web.RunAsync("return navigator.userAgent + ', build ' + (document.querySelector('strong')?.textContent ?? '?')")).GetString());
         var total = (await web.RunAsync(Driver, (object)filter)).GetInt32();
         if (total == 0) throw new InvalidOperationException("no test has such a name");
@@ -105,16 +114,19 @@ sealed class Session : IDisposable
     readonly HttpClient _http = new() { Timeout = TimeSpan.FromMinutes(4) };
     string? _session;
 
+    /// <summary>A setting of this process or of this Windows user. It is never printed.</summary>
+    public static string Secret(string name) => Environment.GetEnvironmentVariable(name) ?? (OperatingSystem.IsWindows() ? Environment.GetEnvironmentVariable(name, EnvironmentVariableTarget.User) : null) ?? throw new InvalidOperationException(name + " is not set");
+
     public Session()
     {
-        static string Of(string name) => Environment.GetEnvironmentVariable(name) ?? (OperatingSystem.IsWindows() ? Environment.GetEnvironmentVariable(name, EnvironmentVariableTarget.User) : null) ?? throw new InvalidOperationException(name + " is not set");
-        _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes($"{Of("BROWSERSTACK_USERNAME")}:{Of("BROWSERSTACK_ACCESS_KEY")}")));
+        _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes($"{Secret("BROWSERSTACK_USERNAME")}:{Secret("BROWSERSTACK_ACCESS_KEY")}")));
     }
 
-    public async Task StartAsync(string[] target)
+    public async Task StartAsync(string[] target, string? tunnel)
     {
         var options = new Dictionary<string, object> { ["buildName"] = "SpawnDev.RTC tests", ["sessionName"] = string.Join(' ', target), ["idleTimeout"] = 120 };
         var wanted = new Dictionary<string, object> { ["bstack:options"] = options };
+        if (tunnel is not null) { options["local"] = "true"; options["localIdentifier"] = tunnel; wanted["acceptInsecureCerts"] = true; }   // the page comes with the certificate of our tests
         var browser = target.Length > 2 ? target[0].ToLowerInvariant() : target[0].StartsWith("iP") ? "safari" : "chrome";
         wanted["browserName"] = browser;
         if (target.Length > 2) { wanted["browserVersion"] = target[1]; options["os"] = target[2]; options["osVersion"] = target[3]; }
@@ -154,4 +166,37 @@ sealed class Session : IDisposable
     }
 
     public void Dispose() => _http.Dispose();
+}
+
+/// <summary>BrowserStack's tunnel: their browsers see one port of this computer, and nothing else of it.</summary>
+sealed class Tunnel : IDisposable
+{
+    readonly Process _process;
+    public string Name { get; } = "tests-" + Guid.NewGuid().ToString("N")[..8];
+
+    Tunnel(int port, TaskCompletionSource ready)
+    {
+        var key = Session.Secret("BROWSERSTACK_ACCESS_KEY");
+        var info = new ProcessStartInfo(Environment.GetEnvironmentVariable("BROWSERSTACK_LOCAL") ?? @"D:\users\tj\Tools\BrowserStackLocal\BrowserStackLocal.exe") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var argument in new[] { "--key", key, "--local-identifier", Name, "--only-automate", "--only", $"localhost,{port},1,bs-local.com,{port},1" }) info.ArgumentList.Add(argument);
+        var said = new StringBuilder();
+        _process = new Process { StartInfo = info, EnableRaisingEvents = true };
+        void Hear(string? line) { if (line is null) return; lock (said) said.AppendLine(line); if (line.Contains("You can now access your local server")) ready.TrySetResult(); }
+        _process.OutputDataReceived += (_, e) => Hear(e.Data);
+        _process.ErrorDataReceived += (_, e) => Hear(e.Data);
+        _process.Exited += (_, _) => { lock (said) ready.TrySetException(new InvalidOperationException("The tunnel has ended: " + said.ToString().Replace(key, "***"))); };
+        _process.Start();
+        _process.BeginOutputReadLine();
+        _process.BeginErrorReadLine();
+    }
+
+    public static async Task<Tunnel> StartAsync(int port)
+    {
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tunnel = new Tunnel(port, ready);
+        try { await ready.Task.WaitAsync(TimeSpan.FromSeconds(60)); return tunnel; }
+        catch { tunnel.Dispose(); throw; }
+    }
+
+    public void Dispose() { if (!_process.HasExited) _process.Kill(entireProcessTree: true); _process.Dispose(); }
 }
