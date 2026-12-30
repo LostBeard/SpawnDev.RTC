@@ -318,6 +318,7 @@ namespace SpawnDev.RTC.Browser
 
         public async Task AddIceCandidate(RTCIceCandidateInit candidate)
         {
+            if (string.IsNullOrEmpty(candidate.Candidate)) return;   // "there will be no more" (Firefox sends it, Safari throws on it)
             var named = IsName(candidate.Candidate);
             if (!named || !LosesNames) await AddNativeCandidate(candidate);
             if (named) LookAgainLater(candidate);

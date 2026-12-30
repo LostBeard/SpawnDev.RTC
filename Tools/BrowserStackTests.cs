@@ -4,6 +4,7 @@
 // Nothing of it runs on this computer, and no tunnel is needed. Publish the demo first (workflow deploy-ghpages.yml), it is what gets tested.
 //   dotnet run Tools/BrowserStackTests.cs list Safari                          the newest browsers they have, by name
 //   dotnet run Tools/BrowserStackTests.cs "<target>|<target>" [name part,...]    a target: Safari;latest;OS X;Tahoe  or a phone: iPhone 17;26   (at most 5 at once: check the board)
+// Firefox on some of their Macs makes no connection inside the machine ("ice failed" in every such test), on others all of them: run it again before looking for a fault here.
 //   RTC_TESTS: another address of the test page. RTC_RESULTS: a folder for one JSON file per target.
 // Credentials: BROWSERSTACK_USERNAME and BROWSERSTACK_ACCESS_KEY, of this process or of this Windows user. They are never printed.
 using System.Diagnostics;

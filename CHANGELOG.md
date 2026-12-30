@@ -17,7 +17,8 @@ On SpawnDev.SIPSorcery 10.0.26. SpawnDev.RTC.Server 2.5.29 comes with it.
 - **Fix (browser): two pages in one network now and then never connected.** A page's own address is hidden behind a name that the other browser has to look up. Chrome tries that once, and
   when it failed the connection stayed "new" for good. That happened to connections started 120 s after the name had been announced, when Chrome forgets it. The names are looked up again after
   3, 7 and 13 s while there is no connection, or only one through the relay: it moves to the direct way then (not in Firefox, which stays with the first way that works).
-- **Fix (Firefox): the end of its search for addresses was reported by `OnIceCandidate` as an address without content.** It is not reported any more, and `AddIceCandidate` on the desktop ignores one.
+- **Fix (Firefox): the end of its search for addresses was reported by `OnIceCandidate` as an address without content.** It is not reported any more, and `AddIceCandidate` ignores one: Safari threw an exception
+  when an app passed it on.
 - **Fix (browser): `AddPcmAudioTrack` and `ReceivePcmAudio` failed in Safari and Firefox with "undefined is not a constructor".** Those browsers lack what it takes, and that is what the exception
   (`NotSupportedException`) says now. An app can ask first: `BrowserAudioSender.IsSupported`, `BrowserAudioReceiver.IsSupported`.
 - **New: `AnnounceOptions.NumWantNow`** is asked before each regular announce how many offers it should carry.

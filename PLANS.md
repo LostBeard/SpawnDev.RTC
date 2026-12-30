@@ -15,7 +15,7 @@ or before that may be missing: add them when they turn up. Technical plans are i
 | 12-13 | Fix the security advisory (CVE-2026-136568) | Done, 2.5.16 |
 | 12-14 | README: BrowserStack's logo is hard to read on a dark page; say how BrowserStack helps us | Done |
 | 12-14 | Test peer to peer connections with BrowserStack: devices that are not on our network | Done, routes in the README |
-| 12-14 | Run browser unit tests on BrowserStack, to test Macs and to free our own PCs | **Open** here: only connections are tested there, not the test suite |
+| 12-14 | Run browser unit tests on BrowserStack, to test Macs and to free our own PCs | Works since 12-30: `Tools/BrowserStackTests.cs` runs all browser tests of the public demo in real browsers there (Macs, iPhone, Android, Windows), several at once |
 | 12-24 | Every SpawnDev package on nuget.org carries the SpawnDev icon (the current one is in SpawnDev.ILGPU) | Done |
 | 12-28 | Keep the stats of every test run, so that drift in speed shows: "that is how we know when we are making things worse or better" (passed on by Worf) | Goes on: total and counts were kept, the times of the single tests since 12-28 (`_TestStats/durations`) |
 | 12-29 | Fewer releases per day (Hive had four in 24 hours): fixes and features go into the library, then ONE release; what is known to belong in a version goes in before it is out, not into a next one. "Sometimes there is a good reason" | Goes on. 2.5.29 has the fixes of the STUN/TURN server (done, live on the hub) and waits for the list of Hive 0.3.18 (see its PLANS.md) |
