@@ -325,7 +325,7 @@ namespace SpawnDev.RTC.Browser
         // A page's own addresses are hidden behind names (<guid>.local) that the other page's browser looks up on the local network. Chrome asks once, with a time
         // limit, and drops the address when the question or the answer is lost: the connection then stays "new" for good (2026-12-29: four at once, two minutes after
         // the name had been announced, which is how long Chrome remembers it). An address that is given again is looked up again.
-        private static readonly int[] LookAgainAfterMs = { 4000, 4000, 6000 };
+        private static readonly int[] LookAgainAfterMs = { 1500, 2500, 4000, 6000 };
         private readonly List<RTCIceCandidateInit> _names = new();
         private bool _looksAgain;
         internal static int NamesLookedUpAgain;
