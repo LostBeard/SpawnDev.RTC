@@ -362,6 +362,21 @@ For SpawnDev.RTC, BrowserStack's browsers are real remote peers: they are not on
 | our LAN - BrowserStack Windows 11 (Chrome 159) | direct, srflx - srflx (STUN) |
 | BrowserStack macOS - BrowserStack Windows 11 | relayed through the hub's TURN server (a later run: direct, srflx - srflx) |
 
+The test suite runs there too: [Tools/BrowserStackTests.cs](Tools/BrowserStackTests.cs) opens the public [test page](https://lostbeard.github.io/SpawnDev.RTC/tests) in several real browsers at once and runs every browser test. 2026-12-30, RTC 2.5.29 in development, 187 tests:
+
+| Browser | Passed | Failed | Skipped |
+|---|---|---|---|
+| Chrome, macOS | 187 | 0 | 0 |
+| Edge, Windows 11 | 187 | 0 | 0 |
+| Safari 27, 18.4 and 17.3, macOS | 186 each | 0 | 1 |
+| Chrome, Galaxy S25 | 186 | 0 | 1 |
+| Safari, iPhone 17 (iOS 26) | 185 | 0 | 2 |
+| Firefox 162, macOS | 185 | 0 | 2 |
+
+Skipped are the things a browser does not have: raw PCM audio tracks in Safari and Firefox (`BrowserAudioSender.IsSupported`), leaving the relay for a direct route in Firefox, and the test with a second window on phones. The first runs found two faults of ours in Safari and Firefox, fixed in 2.5.29 (see the [changelog](CHANGELOG.md)).
+
+**Firefox on a Mac: give it a STUN server.** On BrowserStack's Macs, Firefox could not look up the `.local` name it hides its own address behind, and two connections in one page failed without a STUN server, in plain JavaScript as well. With one they connect in milliseconds. The Firefox run above has that hiding turned off.
+
 Whether two BrowserStack machines can reach each other directly varies from run to run; when they cannot, the tracker-issued TURN credentials (`PrepareTurnAsync` + `WithTurn`) carry them, and `GetSelectedRouteAsync` is what tells the cases apart.
 
 Read the route from **both** ends. Only the side that uses the relay sees a `relay` candidate; the other side may see the relay as an ordinary `prflx` peer and report "direct". When the TURN server is on the same network as one of the peers (ours is), the relay even shows up there with a private address, so a private `RemoteAddress` for a peer that is not on your network means the data is relayed.
