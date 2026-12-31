@@ -4,8 +4,8 @@
 		<TargetFramework>net10.0</TargetFramework>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
-		<Version>2.5.30-local.1</Version>
-		<PackageReleaseNotes>v2.5.29: connections are made faster on busy PCs, two pages in one network always find each other, and clients are back within seconds after their tracker was away. Full history: CHANGELOG.md.</PackageReleaseNotes>
+		<Version>2.5.30</Version>
+		<PackageReleaseNotes>v2.5.30: on a busy desktop PC a connection no longer stays without its data channels. Full history: CHANGELOG.md.</PackageReleaseNotes>
 		<GeneratePackageOnBuild>True</GeneratePackageOnBuild>
 		<GenerateDocumentationFile>true</GenerateDocumentationFile>
 		<EmbedAllSources>true</EmbedAllSources>
@@ -53,7 +53,7 @@
 		<ProjectReference Include="..\Src\sipsorcery\src\SIPSorcery\SIPSorcery.csproj" />
 	</ItemGroup>
 	<ItemGroup Condition="!Exists('$(MSBuildThisFileDirectory)..\Src\sipsorcery\src\SIPSorcery\SIPSorcery.csproj')">
-		<PackageReference Include="SpawnDev.SIPSorcery" Version="10.0.26" />
+		<PackageReference Include="SpawnDev.SIPSorcery" Version="10.0.27" />
 	</ItemGroup>
 
 	<ItemGroup>

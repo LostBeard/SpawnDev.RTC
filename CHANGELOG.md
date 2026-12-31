@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.5.30 (2026-12-31)
+
+On SpawnDev.SIPSorcery 10.0.27. SpawnDev.RTC.Server 2.5.30 comes with it, unchanged.
+
+- **Fix (desktop): a connection could stay "connected" with data channels that never opened,** when the other side needed more than 2 s to start, as on a PC whose cores are all busy.
+  All earlier versions are affected. Browsers never had this limit.
+
 ## 2.5.29 (2026-12-31)
 
 On SpawnDev.SIPSorcery 10.0.26. SpawnDev.RTC.Server 2.5.29 comes with it.
