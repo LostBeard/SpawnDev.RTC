@@ -23,6 +23,10 @@ or before that may be missing: add them when they turn up. Technical plans are i
 
 ## Open, found by us
 
-- **A desktop connection on a PC whose cores are all busy can need more than 20 s until its data channels open** (12-31, i7-4770, beside two builds). ICE was connected at once, but its timer ran only 11 to 17 times
-  in 20 s; with the processor free the same tests take 1 to 4 s. To find out: does the start of DTLS or SCTP wait for a thread of the shared pool? Reproduce with a program that keeps all cores busy beside
-  Swarm's `Relay_Line_DeliversOnceWithHops`.
+- **A desktop connection on a PC whose cores are all busy can stay without data channels** (12-31, i7-4770, beside two builds: none open after 20 s; with the processor free the same tests take 1 to 4 s).
+  - Known: both sides said "connected", which the fork sets only after the DTLS handshake. So it is the start of SCTP or of the channels, not ICE or DTLS.
+  - Suspect, from reading the code, NOT PROVEN YET: `RTCPeerConnection.InitialiseSctpAssociation` gives SCTP 2 s (`SCTP_ASSOCIATE_TIMEOUT_SECONDS`). When the other side starts its SCTP later than that, `InitialiseSctpTransport`
+    closes SCTP for good, and the connection stays "connected" with channels that never open. `SctpAssociation` also gives up by itself after 3 repeats, 1 s apart.
+  - To prove it: a unit test in the fork with two connections, where one side's `onconnectionstatechange` handler (it runs before SCTP starts) blocks for 3 s. The channel must open; today it should not.
+  - Then the fix: keep trying for as long as the DTLS connection lives. Check first what the browsers (dcsctp) do.
+  - Seen beside it, also to be tested: `SendInit` makes its repeat timer only AFTER sending. If the whole SCTP start is done before that line runs, nobody stops the timer, and it closes a working association about 4 s later.
