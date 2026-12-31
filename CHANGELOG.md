@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.5.29 (not released)
+## 2.5.29 (2026-12-31)
 
 On SpawnDev.SIPSorcery 10.0.26. SpawnDev.RTC.Server 2.5.29 comes with it.
 
