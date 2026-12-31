@@ -20,3 +20,9 @@ or before that may be missing: add them when they turn up. Technical plans are i
 | 12-28 | Keep the stats of every test run, so that drift in speed shows: "that is how we know when we are making things worse or better" (passed on by Worf) | Goes on: total and counts were kept, the times of the single tests since 12-28 (`_TestStats/durations`) |
 | 12-29 | Fewer releases per day (Hive had four in 24 hours): fixes and features go into the library, then ONE release; what is known to belong in a version goes in before it is out, not into a next one. "Sometimes there is a good reason" | Goes on. 2.5.29 has the fixes of the STUN/TURN server (done, live on the hub) and waits for the list of Hive 0.3.18 (see its PLANS.md) |
 | 12-29 | **No releases to nuget.org** "until we have everything ready for BrainSpawn to run with FAST engines on our supported models. Not even BrainSpawn gets another release until we have a LOT more of the work actually in there. We have been releasing too much too fast without actually putting in everything we have planned and it is slowing us down." (to Tuvok, who passed it on) | **In force**, except for the stables of 12-31, which TJ asked for before the speed goal is met (2.5.29 is one of them). After that round: local packages only again until TJ says otherwise |
+
+## Open, found by us
+
+- **A desktop connection on a PC whose cores are all busy can need more than 20 s until its data channels open** (12-31, i7-4770, beside two builds). ICE was connected at once, but its timer ran only 11 to 17 times
+  in 20 s; with the processor free the same tests take 1 to 4 s. To find out: does the start of DTLS or SCTP wait for a thread of the shared pool? Reproduce with a program that keeps all cores busy beside
+  Swarm's `Relay_Line_DeliversOnceWithHops`.
