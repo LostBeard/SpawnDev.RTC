@@ -122,10 +122,10 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
             await a.HandleAnswerAsync(idB, fromA.OfferId, Bare(answerOfB), CancellationToken.None);
             lock (remoteChannels) if (remoteChannels.Count != 1) throw new Exception($"fixture: {remoteChannels.Count} channels after A's own offer was answered");
             await Task.Delay(7500); // now it counts as stuck
-            go.SetResult();
-            var answerOfA = await late ?? throw new Exception("A refused the offer though its own connection is stuck");
             // Firefox gives a connection without addresses up by itself after 5 s ("failed"): then there is nothing left to close.
             var own = madeA[0].ConnectionState;
+            go.SetResult();
+            var answerOfA = await late ?? throw new Exception("A refused the offer though its own connection is stuck");
             if (droppedA.Count != 1 && !(droppedA.Count == 0 && own == "failed")) throw new Exception($"A closed {droppedA.Count} connections, not only its own that lost ({own})");
             await b.HandleAnswerAsync(idA, fromB.OfferId, answerOfA, CancellationToken.None);
             if (!await Until(() => { lock (remoteChannels) return remoteChannels.Count == 2 && remoteChannels[1].Channel.ReadyState == "open"; }, 20))
