@@ -4,7 +4,7 @@
 		<TargetFramework>net10.0</TargetFramework>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
-		<Version>2.5.31-local.1</Version>
+		<Version>2.5.32-local.1</Version>
 		<PackageReleaseNotes>v2.5.30: on SpawnDev.SIPSorcery 10.0.27; the server itself is that of 2.5.29. Full history: CHANGELOG.md.</PackageReleaseNotes>
 		<GeneratePackageOnBuild>True</GeneratePackageOnBuild>
 		<GenerateDocumentationFile>true</GenerateDocumentationFile>

@@ -24,6 +24,8 @@ or before that may be missing: add them when they turn up. Technical plans are i
 
 ## Open, found by us
 
+- **Two pages that chat needed 34 s instead of 1 to 3 to connect, once** (12-31, Chrome on NV1080 at half its cores, 2.5.31, `ChatDemo_TextChat_RoundTrips_BetweenTwoIframes`; the test passed). The code for Chrome is that of 2.5.30.
+  To find out: how often, and what the 30 s are. Somebody who chats would notice them.
 - **SpawnDev.RTC.Server: the UDP tracker lost requests when a burst came while the processor was busy** (12-31, `UdpTracker_BrokenPackets_DoNotStopIt` failed once on NV1080 at half its cores). Windows keeps 64 KB for a
   socket; 300 small packets and one of 60,000 bytes fill it, and the next one is dropped (shown without our code: 301 of 302 arrive, with 1 MB all). Fixed in the source after 2.5.30, goes out with the next server package.
 - **The DTLS handshake on the desktop is slow when the PC is far overloaded** (12-31, i7-4770, 40 endless loops on 8 threads): 3 to 14 s, and 0.01 to 0.12 s on a free PC. Everything after it took less than a second. Two of
