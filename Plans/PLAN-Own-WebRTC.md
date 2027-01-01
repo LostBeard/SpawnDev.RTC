@@ -50,10 +50,11 @@ Each of these has cost us or a user a broken connection once. Each needs a test.
 - Goes on trying for as long as the DTLS connection lives: INIT and COOKIE ECHO again after 1 s, 2 s, then every 3 s. A peer whose processor is busy may need more than 10 s to start.
 - Both sides may start at once; a repeated COOKIE ECHO gets its COOKIE ACK again; an established association is never replaced by a start of its own.
 - Messages out of order, in fragments, over several streams; the first message of an ordered stream may arrive after the second.
-- First window 10 packets; growth and halving as in RFC 9260 section 7.2, one halving for all losses of a round trip; fast retransmission; after a timeout all lost packets go again, not one for each timeout.
+- First window 10 packets; growth and halving as in RFC 9260 section 7.2, one halving for all losses of a round trip. **One exception:** a loss while the line shows no sign of being full (the round trip time has not risen above its
+  lowest value by more than a small queue) is a damaged packet, as on Wi-Fi, and costs less than half of the window. When the queue fills, the sender backs off as the RFC says, and beside another sender it takes no more than its share; fast retransmission; after a timeout all lost packets go again, not one for each timeout.
 - The peer's receive window counts for each packet. Our own window is at least 1 MB and can be set. At most 250 gap blocks in a SACK; a SACK with any values in it ends quickly.
 - Throughput in virtual time, for 6 MB unless it says otherwise: 1 Gbit/s and 0.5 ms round trip 0.05 s; 100 Mbit/s and 50 ms 1.5 s, also when packets arrive in bundles every 5 ms; 10 Mbit/s, 50 ms, a queue of 20 packets: 5.5 s, at
-  most 1 % sent again. 600 KB at 100 Mbit/s, 50 ms: with 3 % lost 1.6 s in the median and 3.5 s at worst of 200 runs, with 10 % lost 5.3 and 13.6 s.
+  most 1 % sent again (this line carries SCTP packets only, nothing is counted for IP, UDP and DTLS). 600 KB at 100 Mbit/s, 50 ms: with 3 % lost 1.6 s in the median and 3.5 s at worst of 200 runs, with 10 % lost 5.3 and 13.6 s.
 - `bufferedAmount` counts bytes at no cost, `bufferedamountlow` comes when it falls to the threshold or below it. A message of up to 256 KB from a browser, and the size the peer allows (`max-message-size`) is respected.
 - Unreliable channels: `maxRetransmits` and `maxPacketLifeTime`, FORWARD TSN in both directions. Closing a channel resets its stream (RFC 6525), and its number can be used again.
 
