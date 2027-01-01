@@ -86,7 +86,9 @@ public sealed class StunTurnServerOptions
     /// <strong>Sizing:</strong> each active TURN allocation consumes one port
     /// in the range. 100-200 ports is plenty for small deployments; 1000+ for
     /// a busy public relay. Pick a range above 49152 to avoid well-known-port
-    /// collisions.
+    /// collisions. A client that vanishes keeps its port until the allocation
+    /// expires (10 minutes by default). When all are taken, a new client is
+    /// refused with 508 Insufficient Capacity, and the server logs a warning.
     /// </para>
     /// </summary>
     public int RelayPortRangeStart { get; set; } = 0;

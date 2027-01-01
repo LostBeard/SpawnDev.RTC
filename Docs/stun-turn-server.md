@@ -191,7 +191,7 @@ opts.RelayPortRangeStart = 49200;
 opts.RelayPortRangeEnd   = 49299;
 ```
 
-Then forward UDP `49200-49299` from the router to the host, in addition to UDP/TCP `3478`. The server walks the range from a random start offset under concurrency, falls back to OS ephemeral only if every port in the range is in use.
+Then forward UDP `49200-49299` from the router to the host, in addition to UDP/TCP `3478`. The server walks the range from a random start offset. When every port in it is in use, a new client is refused with 508 (Insufficient Capacity) and the server logs a warning. Every relayed connection takes one port, and a client that vanishes keeps its port until the allocation expires (10 minutes by default), so choose the range generously.
 
 For cloud / VPS deployments with a direct public IP and open firewall, leave `RelayPortRange*` at 0 (default = OS ephemeral).
 

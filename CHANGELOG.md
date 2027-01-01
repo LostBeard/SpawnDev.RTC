@@ -3,6 +3,8 @@
 ## SpawnDev.RTC.Server, next version
 
 - **Fix: the UDP tracker lost requests when many came at once while the processor was busy.**
+- **Fix: with every port of `RelayPortRangeStart`-`RelayPortRangeEnd` in use, a client got a relay address outside the range,** which the router does not forward: it reached nobody. Now it is
+  refused with 508 Insufficient Capacity, as the standard says, and the server logs a warning. Expired allocations make room at once.
 
 ## 2.5.32 (2027-01-01)
 

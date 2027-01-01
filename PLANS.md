@@ -24,6 +24,8 @@ or before that may be missing: add them when they turn up. Technical plans are i
 
 ## Open, found by us
 
+- **The hub's relay has 100 ports for everybody** (01-01, `hub.spawndev.com`, UDP 49200-49299): our own device tests had 99 of them in use, since a client that vanishes keeps its port for 10 minutes. Then a new client got a
+  port the router does not forward. Fixed in the source (refused with 508, a warning in the log, tested with Chrome), goes out with the next server package. Open: a larger range, which needs the hub's setting and the router (TJ).
 - **SpawnDev.RTC.Server: the UDP tracker lost requests when a burst came while the processor was busy** (12-31, `UdpTracker_BrokenPackets_DoNotStopIt` failed once on NV1080 at half its cores). Windows keeps 64 KB for a
   socket; 300 small packets and one of 60,000 bytes fill it, and the next one is dropped (shown without our code: 301 of 302 arrive, with 1 MB all). Fixed in the source after 2.5.30, goes out with the next server package.
 - **The DTLS handshake on the desktop is slow when the PC is far overloaded** (12-31, i7-4770, 40 endless loops on 8 threads): 3 to 14 s, and 0.01 to 0.12 s on a free PC. Everything after it took less than a second. Two of

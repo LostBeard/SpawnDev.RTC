@@ -247,7 +247,7 @@ new TurnServerConfig
 }
 ```
 
-The hub.spawndev.com deployment sets `49200-49299` and the upstream router forwards UDP `192.168.1.113:49200-49299`. New allocations bind within the range; if the range is exhausted, new Allocate Requests get 486 (Allocation Quota Reached).
+The hub.spawndev.com deployment sets `49200-49299` and the upstream router forwards UDP `192.168.1.113:49200-49299`. New allocations bind within the range; if the range is exhausted, new Allocate requests get 508 (Insufficient Capacity).
 
 Equivalent to coturn's `--min-port` / `--max-port` and pion's `RelayAddressGenerator` port-range. Required for any consumer-NAT deployment.
 

@@ -79,6 +79,8 @@ if (!string.IsNullOrWhiteSpace(allowedOriginsRaw))
 var announcePath = builder.Configuration.GetValue("RTC:Path", "/announce")!;
 
 var app = builder.Build();
+// The relay writes its warnings through this factory. It has to be set before the first TurnServer exists.
+SIPSorcery.LogFactory.Set(app.Services.GetRequiredService<ILoggerFactory>());
 
 app.UseForwardedHeaders();
 app.UseWebSockets();
