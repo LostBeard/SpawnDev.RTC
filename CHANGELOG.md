@@ -1,6 +1,8 @@
 # Changelog
 
-## 2.5.31 (not released)
+## 2.5.31 (2026-12-31)
+
+SpawnDev.RTC.Server stays at 2.5.30.
 
 - **Fix (Safari, every browser on an iPhone): connections made at the same moment now and then never connected.** Safari loses connections that look for their addresses while many others
   do, as a tracker client's offers did. Two at a time take their turn there now. Other browsers are not affected.
