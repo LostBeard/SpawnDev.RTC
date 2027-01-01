@@ -130,7 +130,7 @@ For the standalone-executable + Docker route, see the [SpawnDev.RTC.ServerApp](h
 
 - `SpawnDev.RTC` 1.1.6 (signaling client primitives, room key types)
 - ASP.NET Core 10 (`Microsoft.AspNetCore.App` framework reference)
-- SipSorcery fork (bundled inline via SpawnDev.RTC) — for the TURN server's underlying RFC 5766 implementation
+- SipSorcery fork (bundled inline via SpawnDev.RTC) — for the TURN server's underlying RFC 5766 implementation. Its license is BSD 3-Clause with an additional restriction: see `LICENSE.txt`
 
 ## Documentation
 

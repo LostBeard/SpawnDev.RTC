@@ -425,7 +425,7 @@ SpawnDev.RTC would not be possible without the incredible work of the [SipSorcer
 
 The DTLS/SRTP cryptography is built on [Portable.BouncyCastle](https://www.bouncycastle.org/csharp/) by the Legion of the Bouncy Castle.
 
-SpawnDev.RTC maintains a [fork of SipSorcery](https://github.com/LostBeard/sipsorcery) as a git submodule to apply targeted browser interoperability fixes while tracking upstream development. We are grateful to the SipSorcery team for building and maintaining this foundational library under the BSD 3-Clause license.
+SpawnDev.RTC maintains a [fork of SipSorcery](https://github.com/LostBeard/sipsorcery) as a git submodule to apply targeted browser interoperability fixes while tracking upstream development. We are grateful to the SipSorcery team for building and maintaining this foundational library.
 
 ### Key SipSorcery Contributors
 
@@ -438,7 +438,7 @@ SpawnDev.RTC maintains a [fork of SipSorcery](https://github.com/LostBeard/sipso
 
 MIT License - see [LICENSE.txt](LICENSE.txt)
 
-SipSorcery components are distributed under the BSD 3-Clause License. See [LICENSE.txt](LICENSE.txt) for full details.
+This covers our own code. On desktop and in the STUN/TURN server it uses a fork of SipSorcery, whose license is **not** plain BSD 3-Clause: it forbids use in Israel and the Occupied Territories, and asks for non-commercial use and sharing under the same terms. Browsers do not use it. The full text is in [LICENSE.txt](LICENSE.txt). We are [replacing it with our own MIT code](Plans/PLAN-Own-WebRTC.md).
 
 ## 🖖 The SpawnDev Crew
 

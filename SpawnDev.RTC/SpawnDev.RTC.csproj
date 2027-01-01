@@ -4,7 +4,7 @@
 		<TargetFramework>net10.0</TargetFramework>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
-		<Version>2.5.33-local.1</Version>
+		<Version>2.5.33-local.2</Version>
 		<PackageReleaseNotes>v2.5.33: Safari and iPhones join a small room three times as fast, and a peer whose page was closed is noticed sooner. Full history: CHANGELOG.md.</PackageReleaseNotes>
 		<GeneratePackageOnBuild>True</GeneratePackageOnBuild>
 		<GenerateDocumentationFile>true</GenerateDocumentationFile>
@@ -53,7 +53,7 @@
 		<ProjectReference Include="..\Src\sipsorcery\src\SIPSorcery\SIPSorcery.csproj" />
 	</ItemGroup>
 	<ItemGroup Condition="!Exists('$(MSBuildThisFileDirectory)..\Src\sipsorcery\src\SIPSorcery\SIPSorcery.csproj')">
-		<PackageReference Include="SpawnDev.SIPSorcery" Version="10.0.28-local.1" />
+		<PackageReference Include="SpawnDev.SIPSorcery" Version="10.0.28-local.2" />
 	</ItemGroup>
 
 	<ItemGroup>
