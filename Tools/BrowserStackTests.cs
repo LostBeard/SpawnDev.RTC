@@ -56,6 +56,7 @@ if (args[0] == "list")
 var page = Environment.GetEnvironmentVariable("RTC_TESTS") ?? "https://lostbeard.github.io/SpawnDev.RTC/tests";
 var filter = args.Length > 1 ? args[1].Split(',', StringSplitOptions.RemoveEmptyEntries) : [];
 var port = Environment.GetEnvironmentVariable("RTC_TUNNEL");
+if (port is { Length: > 0 }) page += (page.Contains('?') ? "&" : "?") + "away";   // the address says localhost, the computer is a shared one
 using var tunnel = port is { Length: > 0 } ? await Tunnel.StartAsync(int.Parse(port)) : null;
 var failed = await Task.WhenAll(args[0].Split('|').Select(target => RunAsync(target.Trim())));
 return failed.Sum() == 0 ? 0 : 1;

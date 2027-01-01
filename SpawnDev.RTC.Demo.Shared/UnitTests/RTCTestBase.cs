@@ -20,7 +20,8 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
         /// Whether our own test server serves this page (always true on desktop). The public demo runs the same tests, for example at BrowserStack (Tools/BrowserStackTests.cs):
         /// there is no tracker beside the page then, and the computer is somebody else's.
         /// </summary>
-        protected static bool AtHome => !OperatingSystem.IsBrowser() || SpawnDev.SpawnJS.SpawnJSRuntime.Instance.Get<string>("location.hostname") is "localhost" or "127.0.0.1";
+        protected static bool AtHome => !OperatingSystem.IsBrowser() || SpawnDev.SpawnJS.SpawnJSRuntime.Instance.Get<string>("location.hostname") is "localhost" or "127.0.0.1"
+            && !SpawnDev.SpawnJS.SpawnJSRuntime.Instance.Get<string>("location.search").Contains("away");   // Tools/BrowserStackTests.cs: our page, through the tunnel, on their computer
 
         /// <summary>Whether the browser says it is <paramref name="name"/>, for what a browser does differently from the others.</summary>
         protected static bool BrowserIs(string name) => OperatingSystem.IsBrowser() && SpawnDev.SpawnJS.SpawnJSRuntime.Instance.Get<string>("navigator.userAgent").Contains(name);
