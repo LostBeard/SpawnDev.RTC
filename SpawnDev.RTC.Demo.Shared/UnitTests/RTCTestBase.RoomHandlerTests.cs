@@ -161,6 +161,26 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
             Console.WriteLine($"[RoomHandler] gone as '{said}', closed {clock.Elapsed.TotalSeconds:F1} s later");
         }
 
+        /// <summary>An app may dispose a connection it was given. The room goes on: the peer counts as missing, and its next offer is answered.</summary>
+        [TestMethod(Timeout = 60000)]
+        public async Task RoomHandler_ConnectionDisposedByTheApp_RoomGoesOn()
+        {
+            List<IRTCPeerConnection> madeA = new(), madeB = new();
+            using var a = OfferHandler(TimeSpan.FromMinutes(5), madeA, new());
+            using var b = OfferHandler(TimeSpan.FromMinutes(5), madeB, new());
+            byte[] idA = RandomNumberGenerator.GetBytes(20), idB = RandomNumberGenerator.GetBytes(20);
+            var offer = (await b.CreateOffersAsync(1, CancellationToken.None))[0];
+            var answer = await a.HandleOfferAsync(idB, offer.OfferId, offer.OfferSdp, CancellationToken.None) ?? throw new Exception("fixture: no answer");
+            await b.HandleAnswerAsync(idA, offer.OfferId, answer, CancellationToken.None);
+            if (!await Until(() => madeA[0].ConnectionState == "connected", 20)) throw new Exception($"fixture: not connected, {madeA[0].ConnectionState}");
+            if (a.Missing(1) != 0) throw new Exception("a connected peer counts as missing");
+            madeA[0].Close(); madeA[0].Dispose();
+            if (a.Missing(1) != 1) throw new Exception("the peer does not count as missing");
+            await Task.Delay(7500); // the age at which a connection without a way gives way to a new one
+            var next = (await b.CreateOffersAsync(1, CancellationToken.None))[0];
+            if (await a.HandleOfferAsync(idB, next.OfferId, next.OfferSdp, CancellationToken.None) == null) throw new Exception("the peer's next offer was refused");
+        }
+
         /// <summary>One that is only "disconnected" may come back. When the handler ends, it ends too.</summary>
         [TestMethod(Timeout = 120000)]
         public async Task RoomHandler_Dispose_ClosesAConnectionWhosePeerIsGone()

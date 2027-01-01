@@ -46,7 +46,13 @@ public class RtcPeerConnectionRoomHandler : ISignalingRoomHandler, IDisposable
         public required bool IsOurOffer { get; init; }
         public long Since { get; } = Environment.TickCount64;
         // No way to the other side found in this time, which is longer than one over a relay takes. Once there is a way, the handshake may take as long as it needs.
-        public bool IsStuck => Environment.TickCount64 - Since > 7_000 && Pc.ConnectionState != "connected" && Pc.IceConnectionState is not ("connected" or "completed");
+        public bool IsStuck => Environment.TickCount64 - Since > 7_000 && StateOf(Pc) is var state && state != "connected" && (state == "closed" || Pc.IceConnectionState is not ("connected" or "completed"));
+    }
+
+    // An app may have disposed the connection, and in a browser its state cannot be read then. Thrown from here, that would end the handling of a tracker's message.
+    private static string StateOf(IRTCPeerConnection pc)
+    {
+        try { return pc.ConnectionState; } catch { return "closed"; }
     }
 
     private int _defaultOfferCount = 5;
@@ -119,7 +125,7 @@ public class RtcPeerConnectionRoomHandler : ISignalingRoomHandler, IDisposable
     public bool AsksAgainSoon { get; set; } = true;
 
     /// <inheritdoc/>
-    public virtual int Missing(int others) => AsksAgainSoon && !_disposed ? Math.Max(0, others - _peers.Values.Count(p => p.Pc.ConnectionState == "connected")) : 0;
+    public virtual int Missing(int others) => AsksAgainSoon && !_disposed ? Math.Max(0, others - _peers.Values.Count(p => StateOf(p.Pc) == "connected")) : 0;
 
     /// <summary>Currently connected remote peer ids (hex).</summary>
     public IReadOnlyCollection<string> ConnectedPeers => _peers.Keys.ToArray();
@@ -358,11 +364,7 @@ public class RtcPeerConnectionRoomHandler : ISignalingRoomHandler, IDisposable
     private void ForgetClosed()
     {
         foreach (var pc in _gone.Keys)
-        {
-            string state;
-            try { state = pc.ConnectionState; } catch { state = "closed"; } // disposed
-            if (state == "closed") _gone.TryRemove(pc, out _);
-        }
+            if (StateOf(pc) == "closed") _gone.TryRemove(pc, out _);
     }
 
     private void CloseGone()
