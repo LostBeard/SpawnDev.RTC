@@ -304,7 +304,34 @@ namespace SpawnDev.RTC.Browser
         public async Task SetLocalDescription(RTCSessionDescriptionInit description)
         {
             var jsDesc = new RTCSessionDescription { Type = description.Type, Sdp = description.Sdp };
-            await NativeConnection.SetLocalDescription(jsDesc);
+            await InTurnAsync(() => NativeConnection.SetLocalDescription(jsDesc));
+        }
+
+        // Safari loses connections that look for their addresses at the same moment as many others: no packet ever reaches them, in either direction, and after 15 s they
+        // fail. Measured 2026-12-31 with plain JavaScript in Safari 17, 18, 27 and on an iPhone: 12 pairs at once, not one of them connected in three of the four; 30
+        // offers with two at a time, every one could be used. How many are open does not matter, and letting the next one go before all addresses are there does not help.
+        // A tracker client makes its offers at once, so they take turns here.
+        private static readonly SemaphoreSlim _turns = new(2);
+        private static readonly TimeSpan LongestTurn = TimeSpan.FromSeconds(1); // a STUN or TURN server that does not answer
+        internal static bool TakesTurns = SpawnDev.SpawnJS.SpawnJSRuntime.Instance.Get<string?>("navigator.vendor") == "Apple Computer, Inc."; // every browser on an iPhone is Safari inside
+        private bool _hasTurn;
+        private int _turn; // 0 none yet, 1 waiting or having it, 2 over
+
+        private async Task InTurnAsync(Func<Task> setLocalDescription)
+        {
+            if (!TakesTurns || IceGatheringState != "new" || Interlocked.CompareExchange(ref _turn, 1, 0) != 0) { await setLocalDescription(); return; }
+            await _turns.WaitAsync();
+            _hasTurn = true;
+            try { await setLocalDescription(); }
+            catch { EndTurn(); throw; }
+            if (_disposed || IceGatheringState == "complete") EndTurn();
+            else _ = Task.Delay(LongestTurn).ContinueWith(_ => EndTurn(), TaskScheduler.Current);
+        }
+
+        // Also called for connections that never took a turn, or still wait for one (closed meanwhile: setLocalDescription then fails, which ends the turn).
+        private void EndTurn()
+        {
+            if (_hasTurn && Interlocked.Exchange(ref _turn, 2) == 1) _turns.Release();
         }
 
         public async Task SetRemoteDescription(RTCSessionDescriptionInit description)
@@ -405,7 +432,7 @@ namespace SpawnDev.RTC.Browser
 
         public async Task SetLocalDescription()
         {
-            await NativeConnection.SetLocalDescription();
+            await InTurnAsync(() => NativeConnection.SetLocalDescription());
         }
 
         public void RestartIce() => NativeConnection.RestartIce();
@@ -559,7 +586,11 @@ namespace SpawnDev.RTC.Browser
             return null;
         }
 
-        public void Close() => NativeConnection.Close();
+        public void Close()
+        {
+            NativeConnection.Close();
+            EndTurn();
+        }
 
         // 🔴 Every handler disposes its event. An event keeps its target, this connection, and an undisposed one is held until .NET's garbage
         // collector runs: a page that made 500 connections could not make another, although all of them were closed (Chrome's limit counts a
@@ -606,6 +637,7 @@ namespace SpawnDev.RTC.Browser
         private void HandleIceGatheringStateChange(Event e)
         {
             using var _ = e;
+            if (IceGatheringState == "complete") EndTurn();
             OnIceGatheringStateChange?.Invoke(IceGatheringState);
         }
 
@@ -662,6 +694,7 @@ namespace SpawnDev.RTC.Browser
             NativeConnection.OnNegotiationNeeded -= HandleNegotiationNeeded;
             NativeConnection.Close();
             NativeConnection.Dispose();
+            EndTurn();
         }
     }
 }
