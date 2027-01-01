@@ -29,4 +29,10 @@ public interface ISignalingRoomHandler
     /// any data/media channels the caller expects.
     /// </summary>
     Task HandleAnswerAsync(byte[] remotePeerId, byte[] offerId, string answerSdp, CancellationToken ct);
+
+    /// <summary>
+    /// How many of the <paramref name="others"/> peers that the tracker counts in the room are still to be reached. While it is more than 0, the client asks the tracker
+    /// again after about 8, 16 and 30 seconds, and not only with the next regular announce. 0, the default: no hurry.
+    /// </summary>
+    int Missing(int others) => 0;
 }

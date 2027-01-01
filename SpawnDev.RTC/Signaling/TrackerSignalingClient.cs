@@ -197,6 +197,7 @@ public sealed class TrackerSignalingClient : ISignalingClient
     {
         var wire = roomKey.ToWireString();
         _handlers.TryRemove(wire, out _);
+        _asking.TryRemove(wire, out _);
         _roomKeys.TryRemove(wire, out _);
         _lastAnnounceOptions.TryRemove(wire, out _);
     }
@@ -756,7 +757,10 @@ public sealed class TrackerSignalingClient : ISignalingClient
                 data.TryGetProperty("incomplete", out var ip) ? ip.GetInt32() : 0,
                 data.TryGetProperty("downloaders", out var dp) && dp.ValueKind == JsonValueKind.Number ? dp.GetInt32() : null);
             if (_roomKeys.TryGetValue(responseInfoHash, out var rk))
+            {
                 OnSwarmStats?.Invoke(rk, stats);
+                AskAgainSoon(responseInfoHash, rk, stats.Complete + stats.Incomplete - 1);
+            }
         }
 
         // Incoming offer from a remote peer — ask handler for an answer and relay it.
@@ -945,18 +949,59 @@ public sealed class TrackerSignalingClient : ISignalingClient
         var sends = new List<Task>();
         foreach (var kv in _roomKeys)
         {
-            if (!_lastAnnounceOptions.TryGetValue(kv.Key, out var last) || last.Event == "stopped") continue;
-            var periodic = new AnnounceOptions
-            {
-                Event = last.Event == "paused" ? "paused" : null,
-                NumWant = last.NumWantNow?.Invoke() ?? last.NumWant,
-                Uploaded = last.Uploaded,
-                Downloaded = last.Downloaded,
-                Left = last.Left,
-            };
-            sends.Add(SendAnnounceAsync(kv.Value, periodic));
+            sends.Add(ReAnnounceAsync(kv.Key, kv.Value));
         }
         return Task.WhenAll(sends);
+    }
+
+    private Task ReAnnounceAsync(string wire, RoomKey room)
+    {
+        if (!_lastAnnounceOptions.TryGetValue(wire, out var last) || last.Event == "stopped") return Task.CompletedTask;
+        return SendAnnounceAsync(room, new AnnounceOptions
+        {
+            Event = last.Event == "paused" ? "paused" : null,
+            NumWant = last.NumWantNow?.Invoke() ?? last.NumWant,
+            Uploaded = last.Uploaded,
+            Downloaded = last.Downloaded,
+            Left = last.Left,
+        });
+    }
+
+    // A first connection that fails, or an offer that gets lost on its way, left two peers waiting for the next regular announce: 30 s with our tracker, up to some minutes
+    // with others. Three more announces at most, and the count starts again only when nobody is missing any more, or when others came or went and a minute has passed: in a
+    // big room somebody always comes or goes, and its tracker is not ours to flood.
+    internal static TimeSpan[] AskAgainAfter = { TimeSpan.FromSeconds(8), TimeSpan.FromSeconds(16), TimeSpan.FromSeconds(30) };
+    private sealed class Asking { public int Others, Times; public long Since; public bool Waiting; }
+    private readonly ConcurrentDictionary<string, Asking> _asking = new();
+
+    private void AskAgainSoon(string wire, RoomKey room, int others)
+    {
+        if (!_handlers.TryGetValue(wire, out var handler)) return;
+        var missing = handler.Missing(others) > 0;
+        var asking = _asking.GetOrAdd(wire, _ => new Asking());
+        TimeSpan after;
+        lock (asking)
+        {
+            var now = Environment.TickCount64;
+            if (!missing || (asking.Others != others && now - asking.Since > 60_000)) { asking.Times = 0; asking.Since = now; }
+            asking.Others = others;
+            if (!missing || asking.Waiting || asking.Times >= AskAgainAfter.Length) return;
+            after = AskAgainAfter[asking.Times++];
+            asking.Waiting = true;
+        }
+        _ = AskAgainAsync(wire, room, asking, after);
+    }
+
+    private async Task AskAgainAsync(string wire, RoomKey room, Asking asking, TimeSpan after)
+    {
+        try
+        {
+            try { await Task.Delay(after + TimeSpan.FromMilliseconds(Random.Shared.Next(1000)), _lifetimeCts.Token).ConfigureAwait(false); } // not at the same moment as the other side
+            finally { lock (asking) asking.Waiting = false; }
+            if (Destroyed || Reconnecting || !_connected) return; // it announces when it is back
+            if (_handlers.TryGetValue(wire, out var handler) && handler.Missing(asking.Others) > 0) await ReAnnounceAsync(wire, room).ConfigureAwait(false); // the answer brings the next time
+        }
+        catch (Exception ex) { if (VerboseLogging) Console.WriteLine($"[TrackerSignaling] asking again: {ex.Message}"); }
     }
 
     // ========================

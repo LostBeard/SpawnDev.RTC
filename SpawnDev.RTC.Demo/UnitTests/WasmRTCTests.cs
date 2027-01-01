@@ -12,6 +12,9 @@ namespace SpawnDev.RTC.Demo.UnitTests
 
         }
 
+        protected override Task<(string Url, IAsyncDisposable? Server)?> StartTrackerAsync()
+            => Task.FromResult<(string, IAsyncDisposable?)?>((AtHome ? SpawnJSRuntime.Instance.Get<string>("window.location.origin").Replace("https://", "wss://").Replace("http://", "ws://") + "/announce" : "wss://hub.spawndev.com:44365/announce", null));
+
         /// <summary>
         /// Diagnostic: does RtcPeerConnectionRoomHandler.CreateOffersAsync actually work on
         /// a Blazor WASM browser context? The library-level SignalingEmbeddedTest runs on

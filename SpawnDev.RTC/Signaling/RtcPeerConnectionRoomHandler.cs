@@ -43,6 +43,9 @@ public class RtcPeerConnectionRoomHandler : ISignalingRoomHandler, IDisposable
     {
         public required IRTCPeerConnection Pc { get; init; }
         public required string OfferIdHex { get; init; }
+        public long Since { get; } = Environment.TickCount64;
+        // No way to the other side found in this time, which is longer than one over a relay takes. Once there is a way, the handshake may take as long as it needs.
+        public bool IsStuck => Environment.TickCount64 - Since > 7_000 && Pc.ConnectionState != "connected" && Pc.IceConnectionState is not ("connected" or "completed");
     }
 
     private int _defaultOfferCount = 5;
@@ -104,6 +107,12 @@ public class RtcPeerConnectionRoomHandler : ISignalingRoomHandler, IDisposable
     {
         _config = config;
     }
+
+    /// <summary>Ask the tracker again soon while it counts more peers in the room than are connected, as after a first connection that failed (default). False: only with its regular announces.</summary>
+    public bool AsksAgainSoon { get; set; } = true;
+
+    /// <inheritdoc/>
+    public virtual int Missing(int others) => AsksAgainSoon && !_disposed ? Math.Max(0, others - _peers.Values.Count(p => p.Pc.ConnectionState == "connected")) : 0;
 
     /// <summary>Currently connected remote peer ids (hex).</summary>
     public IReadOnlyCollection<string> ConnectedPeers => _peers.Keys.ToArray();
@@ -259,7 +268,7 @@ public class RtcPeerConnectionRoomHandler : ISignalingRoomHandler, IDisposable
     /// re-announcing every 30 s).
     /// </summary>
     private static bool Displaces(string candidateOfferIdHex, PeerEntry incumbent)
-        => incumbent.Pc.ConnectionState != "connected" && Wins(candidateOfferIdHex, incumbent.OfferIdHex);
+        => incumbent.Pc.ConnectionState != "connected" && (incumbent.IsStuck || Wins(candidateOfferIdHex, incumbent.OfferIdHex));
 
     /// <summary>
     /// Installs <paramref name="entry"/> as the connection for <paramref name="remoteHex"/>,
