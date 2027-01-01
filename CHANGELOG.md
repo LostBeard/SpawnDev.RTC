@@ -1,6 +1,12 @@
 # Changelog
 
-## 2.5.32 (not released)
+## SpawnDev.RTC.Server, next version
+
+- **Fix: the UDP tracker lost requests when many came at once while the processor was busy.**
+
+## 2.5.32 (2027-01-01)
+
+SpawnDev.RTC.Server stays at 2.5.30.
 
 - **Fix: when the first connection of two peers failed, they met again only with the tracker's next regular announce,** after 30 s with our tracker and up to minutes with others. Now the client
   asks again after about 8, 16 and 30 s, as long as the tracker counts more peers in the room than are connected (`RtcPeerConnectionRoomHandler.AsksAgainSoon`, on by default; own handlers:
@@ -10,7 +16,6 @@
   says that the other side has changed, is followed. Works with older versions on the other side too.
 - **Fix: a connection that failed stayed open until the page or program ended** (`RtcPeerConnectionRoomHandler`), and `Dispose` did not close it either. Now it is closed when it fails, and one
   that is only disconnected at the latest by `Dispose`. SpawnDev.Swarm and SpawnDev.WebTorrent were not affected, they close theirs themselves.
-- **Fix (SpawnDev.RTC.Server): the UDP tracker lost requests when many came at once while the processor was busy.**
 
 ## 2.5.31 (2026-12-31)
 
