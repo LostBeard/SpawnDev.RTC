@@ -1,6 +1,6 @@
 # Changelog
 
-## SpawnDev.RTC.Server, next version
+## SpawnDev.RTC.Server 2.5.33, not released
 
 - **Fix: the UDP tracker lost requests when many came at once while the processor was busy.**
 - **Fix: with every port of `RelayPortRangeStart`-`RelayPortRangeEnd` in use, a client got a relay address outside the range,** which the router does not forward: it reached nobody. Now it is

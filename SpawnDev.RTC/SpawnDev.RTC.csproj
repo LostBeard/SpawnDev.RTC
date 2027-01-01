@@ -5,7 +5,7 @@
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
 		<Version>2.5.33-local.1</Version>
-		<PackageReleaseNotes>v2.5.32: two peers that arrive at the same moment keep their connection, a failed first connection is made up for within seconds, and failed connections are closed. Full history: CHANGELOG.md.</PackageReleaseNotes>
+		<PackageReleaseNotes>v2.5.33: Safari and iPhones join a small room three times as fast, and a peer whose page was closed is noticed sooner. Full history: CHANGELOG.md.</PackageReleaseNotes>
 		<GeneratePackageOnBuild>True</GeneratePackageOnBuild>
 		<GenerateDocumentationFile>true</GenerateDocumentationFile>
 		<EmbedAllSources>true</EmbedAllSources>
@@ -31,7 +31,7 @@
 
 	<ItemGroup>
 		<PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="10.0.16" />
-		<PackageReference Include="SpawnDev.SpawnJS" Version="3.0.22" />
+		<PackageReference Include="SpawnDev.SpawnJS" Version="3.0.25-local.1" />
 		<PackageReference Include="SpawnDev.SpawnJS.Cryptography" Version="2.2.3" />
 		<PackageReference Include="SpawnDev.MultiMedia" Version="2.7.1" />
 	</ItemGroup>
@@ -53,7 +53,7 @@
 		<ProjectReference Include="..\Src\sipsorcery\src\SIPSorcery\SIPSorcery.csproj" />
 	</ItemGroup>
 	<ItemGroup Condition="!Exists('$(MSBuildThisFileDirectory)..\Src\sipsorcery\src\SIPSorcery\SIPSorcery.csproj')">
-		<PackageReference Include="SpawnDev.SIPSorcery" Version="10.0.27" />
+		<PackageReference Include="SpawnDev.SIPSorcery" Version="10.0.28-local.1" />
 	</ItemGroup>
 
 	<ItemGroup>
