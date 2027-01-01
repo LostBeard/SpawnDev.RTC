@@ -120,6 +120,51 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
             // Measured 2027-01-01 with plain JavaScript in four sessions: 289 standstills of more than 3 s in 424 transfers in Safari 17.3, with the buffer
             // above the threshold; none in 869 in Safari 18.4. They end by themselves, mostly within seconds.
             if (BrowserIs("Version/16.") || BrowserIs("Version/17.")) throw new UnsupportedTestException("the data channel of Safari 16 and 17 itself stands still for seconds in a transfer like this");
+            if (AtHome)
+            {
+                var mbps = await BackpressureTransferAsync();
+                if (mbps < 8) throw new Exception($"64 KB event-driven backpressure moved {mbps:F2} MB/s, under 8 MB/s");
+                return;
+            }
+            // A computer shared with others is as fast as they let it be: Firefox moved 3.8 to 8.8 MB/s on one. There, what counts is the same transfer in plain JavaScript,
+            // in turns in the same page. Measured 2027-01-01: 8.2 to 9.4 MB/s in Firefox, 18.1 to 17.2 in Chrome.
+            var js = SpawnDev.SpawnJS.SpawnJSRuntime.Instance;
+            const int Rounds = 2;
+            double ours = 0, plain = 0;
+            for (int round = 0; round < Rounds; round++)
+            {
+                ours += 1 / await BackpressureTransferAsync();
+                js.Set("plainTransferMs", 0.0);
+                js.CallVoid("eval", PlainTransferJs);
+                var until = DateTime.UtcNow.AddSeconds(30);
+                while (js.Get<double>("plainTransferMs") == 0) { if (DateTime.UtcNow > until) throw new UnsupportedTestException("plain JavaScript did not move 16 MB in 30 s here"); await Task.Delay(50); }
+                plain += js.Get<double>("plainTransferMs") / (16.0 * 1024 * 1024 / 1e3);
+            }
+            Console.WriteLine($"64 KB backpressure: {Rounds / ours:F1} MB/s, plain JavaScript {Rounds / plain:F1} MB/s");
+            if (ours > 2 * plain) throw new Exception($"64 KB event-driven backpressure moved {Rounds / ours:F2} MB/s, less than half of the {Rounds / plain:F2} MB/s of plain JavaScript in the same page");
+        }
+
+        /// <summary>The transfer of <see cref="BackpressureTransferAsync"/> without this library; leaves its milliseconds in plainTransferMs.</summary>
+        private const string PlainTransferJs = """
+            (async () => {
+              const a = new RTCPeerConnection(), b = new RTCPeerConnection();
+              a.onicecandidate = e => e.candidate && b.addIceCandidate(e.candidate); b.onicecandidate = e => e.candidate && a.addIceCandidate(e.candidate);
+              const there = new Promise(r => b.ondatachannel = e => { const c = e.channel; c.binaryType = 'arraybuffer'; c.readyState == 'open' ? r(c) : c.onopen = () => r(c); });
+              const ca = a.createDataChannel('plain'), open = new Promise(r => ca.onopen = r);
+              const offer = await a.createOffer(); await a.setLocalDescription(offer); await b.setRemoteDescription(offer);
+              const answer = await b.createAnswer(); await b.setLocalDescription(answer); await a.setRemoteDescription(answer);
+              await open; const cb = await there, total = 16 * 1024 * 1024, part = new Uint8Array(16384); let got = 0, wake = [];
+              const done = new Promise(r => cb.onmessage = m => { got += m.data.byteLength; if (got >= total) r(); });
+              ca.bufferedAmountLowThreshold = 65536; ca.onbufferedamountlow = () => wake.splice(0).forEach(f => f());
+              const start = performance.now();
+              for (let sent = 0; sent < total; sent += part.length) { while (ca.bufferedAmount > 65536) await new Promise(r => wake.push(r)); ca.send(part); }
+              await done; globalThis.plainTransferMs = performance.now() - start; a.close(); b.close();
+            })()
+            """;
+
+        /// <summary>Moves 16 MB and returns the MB/s. The sender waits only for OnBufferedAmountLow.</summary>
+        private async Task<double> BackpressureTransferAsync()
+        {
             var (a, b, chA, chB) = await OpenPerfChannelAsync();
             try
             {
@@ -147,8 +192,7 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
                 Console.WriteLine($"64 KB backpressure: {mbps:F1} MB/s, event-wait timeouts {eventWaitTimeouts}, BufferedAmount after drain {chA.BufferedAmount}");
                 if (eventWaitTimeouts > 0) throw new Exception($"OnBufferedAmountLow did not fire {eventWaitTimeouts} time(s) while the buffer was above the threshold");
                 if (chA.BufferedAmount != 0) throw new Exception($"BufferedAmount reads {chA.BufferedAmount} after everything was delivered");
-                var least = AtHome ? 8.0 : 4.0;   // a shared Mac at BrowserStack moved 6.3
-                if (mbps < least) throw new Exception($"64 KB event-driven backpressure moved {mbps:F2} MB/s, under {least} MB/s");
+                return mbps;
             }
             finally
             {
