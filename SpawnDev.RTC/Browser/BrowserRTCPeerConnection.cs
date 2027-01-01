@@ -312,7 +312,7 @@ namespace SpawnDev.RTC.Browser
         // A tracker client makes its offers at once, so they take turns here.
         private static readonly SemaphoreSlim _turns = new(2);
         private static readonly TimeSpan LongestTurn = TimeSpan.FromSeconds(1); // a STUN or TURN server that does not answer
-        internal static bool TakesTurns = SpawnDev.SpawnJS.SpawnJSRuntime.Instance.Get<string?>("navigator.vendor") == "Apple Computer, Inc."; // every browser on an iPhone is Safari inside
+        internal static bool TakesTurns = OperatingSystem.IsBrowser() && SpawnDev.SpawnJS.SpawnJSRuntime.Instance.Get<string?>("navigator.vendor") == "Apple Computer, Inc."; // every browser on an iPhone is Safari inside
         private bool _hasTurn;
         private int _turn; // 0 none yet, 1 waiting or having it, 2 over
 
