@@ -11,9 +11,9 @@
 - **Faster (Safari, every browser on an iPhone): joining a small room, and coming back after the network was gone.** The client makes no more offers than there are peers in the room, as far as the
   tracker has just said how many. Before it always made five, and in Safari the one that was needed waited up to 2.7 s for the others. iPhone 17, two runs each: connected after joining in 0.9 and 1.0 s (before 2.9 and 3.2 s), and 1.3 and 1.5 s after the phone was online again (before 3.4 and 4.0 s).
 
-- **New: a peer whose page was closed is noticed sooner.** A page that is left closes its connection to the tracker at once (Chrome on Android kept it open for up to 9 s), and SpawnDev.RTC.Server tells
+- **New: a peer whose page was closed is noticed sooner.** SpawnDev.RTC.Server sees the end of its connection, usually within 0.1 s, and tells
   the peers that want to know: `RtcPeerConnectionRoomHandler.OnPeerGone`, or `ISignalingRoomHandler.WantsPeerGone` and `PeerGone`. It is a hint, a peer can lose the tracker and still be connected.
-  Needs the next SpawnDev.RTC.Server; with other trackers nothing changes.
+  Needs the next SpawnDev.RTC.Server; with other trackers nothing changes. A page that is left also closes that connection itself, for Chrome on Android can keep it open for some seconds.
 
 ## 2.5.32 (2027-01-01)
 

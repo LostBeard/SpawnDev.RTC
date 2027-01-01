@@ -496,8 +496,9 @@ public sealed class TrackerSignalingClient : ISignalingClient
         else if (Environment.TickCount64 - Volatile.Read(ref _attemptAt) > 3_000) { try { attempt.Cancel(); } catch (ObjectDisposedException) { } }
     }
 
-    // The page is being left. Chrome on Android keeps such a page in its memory and the socket open, and the tracker had the peer in the room for up to
-    // 9 s more; closed here, it knew within 0.13 s (Galaxy S25, 2027-01-01). A page that is shown again from that memory connects at once (CheckConnection).
+    // The page is being left. Most often the browser ends the socket at once itself (the chat demo on an iPhone 17 and a Galaxy S25: within 0.11 s, with and
+    // without this). But Chrome on Android can keep a page in its memory, and a bare page with a socket was in the room for up to 9 s more; closed here, 0.13 s
+    // (2027-01-01). A page that is shown again from that memory connects at once (CheckConnection).
     private void OnLeaving() { if (_connected && _ws is { } ws) OnSocketClose(ws); }
 
     private async Task CheckSocketAsync()
