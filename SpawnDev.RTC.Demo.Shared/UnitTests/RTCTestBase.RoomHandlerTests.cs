@@ -97,8 +97,8 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
         }
 
         /// <summary>
-        /// Two offers cross, and A has the answer to its own offer while it still works on the one from B, which wins. A then has two connections to B, one
-        /// after the other, and the channel that arrives belongs to the second.
+        /// A has the answer to its own offer, which finds no way to B, while it still works on an offer from B. A then has two connections to B, one after
+        /// the other, and the channel that arrives belongs to the second.
         /// </summary>
         [TestMethod(Timeout = 60000)]
         public async Task RoomHandler_CrossingOffers_ChannelNamesItsConnection()
@@ -107,31 +107,123 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
             using var a = OfferHandler(TimeSpan.FromMinutes(5), madeA, droppedA);
             using var b = OfferHandler(TimeSpan.FromMinutes(5), madeB, droppedB);
             byte[] idA = RandomNumberGenerator.GetBytes(20), idB = RandomNumberGenerator.GetBytes(20);
-            // The lower offer id wins: A's highest against B's lowest of five.
-            var fromA = (await a.CreateOffersAsync(5, CancellationToken.None)).OrderBy(o => Convert.ToHexString(o.OfferId), StringComparer.Ordinal).Last();
-            var fromB = (await b.CreateOffersAsync(5, CancellationToken.None)).OrderBy(o => Convert.ToHexString(o.OfferId), StringComparer.Ordinal).First();
-            if (string.CompareOrdinal(Convert.ToHexString(fromB.OfferId), Convert.ToHexString(fromA.OfferId)) >= 0) throw new UnsupportedTestException("the ids fell the other way round (1 in 252)");
+            var fromA = (await a.CreateOffersAsync(1, CancellationToken.None))[0];
+            var fromB = (await b.CreateOffersAsync(1, CancellationToken.None))[0];
 
             IRTCPeerConnection? answering = null; var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously); var go = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             a.OnPeerConnectionCreated = async (pc, remote) => { if (remote.Length == 0) return; answering = pc; held.TrySetResult(); await go.Task; };
             var remoteChannels = new List<(IRTCPeerConnection Pc, IRTCDataChannel Channel)>();
             a.OnPeerDataChannel += (pc, ch, _) => { lock (remoteChannels) remoteChannels.Add((pc, ch)); };
 
-            // Without addresses A's own offer cannot connect the two before the other one is through: a connected peer is never displaced.
-            static string Bare(string sdp) => string.Join("\n", sdp.Split('\n').Where(l => !l.StartsWith("a=candidate:")));
+            // Without addresses A's own offer cannot connect the two.
             var late = a.HandleOfferAsync(idB, fromB.OfferId, fromB.OfferSdp, CancellationToken.None);
             await held.Task;
             var answerOfB = await b.HandleOfferAsync(idA, fromA.OfferId, Bare(fromA.OfferSdp), CancellationToken.None) ?? throw new Exception("fixture: B gave no answer");
             await a.HandleAnswerAsync(idB, fromA.OfferId, Bare(answerOfB), CancellationToken.None);
             lock (remoteChannels) if (remoteChannels.Count != 1) throw new Exception($"fixture: {remoteChannels.Count} channels after A's own offer was answered");
+            await Task.Delay(7500); // now it counts as stuck
             go.SetResult();
-            var answerOfA = await late ?? throw new Exception("A refused the offer that wins");
+            var answerOfA = await late ?? throw new Exception("A refused the offer though its own connection is stuck");
             if (droppedA.Count != 1) throw new Exception($"A closed {droppedA.Count} connections, not only its own that lost");
             await b.HandleAnswerAsync(idA, fromB.OfferId, answerOfA, CancellationToken.None);
             if (!await Until(() => { lock (remoteChannels) return remoteChannels.Count == 2 && remoteChannels[1].Channel.ReadyState == "open"; }, 20))
                 throw new Exception($"no open channel from B: {remoteChannels.Count} channels, {answering!.ConnectionState}");
             if (ReferenceEquals(remoteChannels[0].Pc, answering)) throw new Exception("the channel of A's own offer names the other connection");
             if (!ReferenceEquals(remoteChannels[1].Pc, answering)) throw new Exception("the channel from B names the connection that was given up");
+        }
+
+        private static string Bare(string sdp) => string.Join("\n", sdp.Split('\n').Where(l => !l.StartsWith("a=candidate:")));
+
+        // Of five offers each, one of A's that wins against one of B's.
+        private static async Task<(SignalingOffer FromA, SignalingOffer FromB)> OffersAWinsAsync(RtcPeerConnectionRoomHandler a, RtcPeerConnectionRoomHandler b)
+        {
+            var fromA = (await a.CreateOffersAsync(5, CancellationToken.None)).OrderBy(o => Convert.ToHexString(o.OfferId), StringComparer.Ordinal).First();
+            var fromB = (await b.CreateOffersAsync(5, CancellationToken.None)).OrderBy(o => Convert.ToHexString(o.OfferId), StringComparer.Ordinal).Last();
+            if (string.CompareOrdinal(Convert.ToHexString(fromA.OfferId), Convert.ToHexString(fromB.OfferId)) >= 0) throw new UnsupportedTestException("the ids fell the other way round (1 in 252)");
+            return (fromA, fromB);
+        }
+
+        /// <summary>
+        /// B has A's answer to its offer, so both have that connection. An offer of A's that was under way comes after it. B took it when its id won and the
+        /// first connection was not established for B yet; for A it could be, and A then refused the answer: each had given up what the other one kept.
+        /// </summary>
+        [TestMethod(Timeout = 60000)]
+        public async Task RoomHandler_OfferAfterTheAnswer_ChangesNothing()
+        {
+            List<IRTCPeerConnection> madeA = new(), madeB = new(); List<string> droppedA = new(), droppedB = new();
+            using var a = OfferHandler(TimeSpan.FromMinutes(5), madeA, droppedA);
+            using var b = OfferHandler(TimeSpan.FromMinutes(5), madeB, droppedB);
+            byte[] idA = RandomNumberGenerator.GetBytes(20), idB = RandomNumberGenerator.GetBytes(20);
+            var (fromA, fromB) = await OffersAWinsAsync(a, b);
+            // Without addresses the connection stays in the making, as it is for a moment on every real way.
+            var answer = await a.HandleOfferAsync(idB, fromB.OfferId, Bare(fromB.OfferSdp), CancellationToken.None) ?? throw new Exception("fixture: A gave no answer");
+            await b.HandleAnswerAsync(idA, fromB.OfferId, Bare(answer), CancellationToken.None);
+            if (await b.HandleOfferAsync(idA, fromA.OfferId, fromA.OfferSdp, CancellationToken.None) != null) throw new Exception("B changed to another connection, which A cannot know");
+            if (droppedB.Count != 0) throw new Exception("B closed the connection both had");
+        }
+
+        /// <summary>The other side is 2.5.31 or older and does change: its answer comes while A has the first connection established. A has to follow.</summary>
+        [TestMethod(Timeout = 60000)]
+        public async Task RoomHandler_AnswerAfterTheConnection_IsFollowed()
+        {
+            List<IRTCPeerConnection> madeA = new(), madeB = new(), madeC = new(); List<string> droppedA = new(), droppedB = new(), droppedC = new();
+            using var a = OfferHandler(TimeSpan.FromMinutes(5), madeA, droppedA);
+            using var b = OfferHandler(TimeSpan.FromMinutes(5), madeB, droppedB);
+            using var changed = OfferHandler(TimeSpan.FromMinutes(5), madeC, droppedC); // B after it has forgotten the first connection
+            byte[] idA = RandomNumberGenerator.GetBytes(20), idB = RandomNumberGenerator.GetBytes(20);
+            var (fromA, fromB) = await OffersAWinsAsync(a, b);
+            var answer = await a.HandleOfferAsync(idB, fromB.OfferId, fromB.OfferSdp, CancellationToken.None) ?? throw new Exception("fixture: A gave no answer");
+            var first = madeA[^1];
+            await b.HandleAnswerAsync(idA, fromB.OfferId, answer, CancellationToken.None);
+            if (!await Until(() => first.ConnectionState == "connected", 20)) throw new Exception($"fixture: not connected: {first.ConnectionState}");
+
+            IRTCDataChannel? channel = null;
+            a.OnPeerDataChannel += (pc, ch, _) => { if (!ReferenceEquals(pc, first)) channel = ch; }; // the first one's may still be on its way
+            var second = await changed.HandleOfferAsync(idA, fromA.OfferId, fromA.OfferSdp, CancellationToken.None) ?? throw new Exception("fixture: no second answer");
+            await a.HandleAnswerAsync(idB, fromA.OfferId, second, CancellationToken.None);
+            if (!await Until(() => channel?.ReadyState == "open", 20)) throw new Exception($"A kept the connection the other side has given up (channel: {channel?.ReadyState ?? "none"})");
+        }
+
+        /// <summary>
+        /// Eight pairs whose offers cross, each at another moment. Whatever comes first, both end on one connection, and what was sent as soon as the channel
+        /// opened arrives. The moment that lost it up to 2.5.31 is too short to be met here; <see cref="RoomHandler_OfferAfterTheAnswer_ChangesNothing"/> meets it.
+        /// </summary>
+        [TestMethod(Timeout = 60000)]
+        public async Task RoomHandler_CrossingOffers_TheFirstMessageArrives()
+        {
+            async Task<string?> Pair(int lag)
+            {
+                List<IRTCPeerConnection> madeA = new(), madeB = new(); List<string> droppedA = new(), droppedB = new();
+                using var a = OfferHandler(TimeSpan.FromMinutes(5), madeA, droppedA);
+                using var b = OfferHandler(TimeSpan.FromMinutes(5), madeB, droppedB);
+                byte[] idA = RandomNumberGenerator.GetBytes(20), idB = RandomNumberGenerator.GetBytes(20);
+                int sentA = 0, sentB = 0, gotA = 0, gotB = 0;
+                void Talk(RtcPeerConnectionRoomHandler handler, Action sent, Action got) => handler.OnDataChannel += (ch, _) =>
+                {
+                    int once = 0;
+                    void Hello() { if (Interlocked.Exchange(ref once, 1) == 0) { sent(); ch.Send("hello"); } }
+                    ch.OnStringMessage += _ => got();
+                    ch.OnOpen += Hello;
+                    if (ch.ReadyState == "open") Hello();
+                };
+                Talk(a, () => Interlocked.Increment(ref sentA), () => Interlocked.Increment(ref gotA));
+                Talk(b, () => Interlocked.Increment(ref sentB), () => Interlocked.Increment(ref gotB));
+                var fromA = (await a.CreateOffersAsync(1, CancellationToken.None))[0];
+                var fromB = (await b.CreateOffersAsync(1, CancellationToken.None))[0];
+                async Task Carry(RtcPeerConnectionRoomHandler from, byte[] fromId, RtcPeerConnectionRoomHandler to, byte[] toId, SignalingOffer offer)
+                {
+                    if (await to.HandleOfferAsync(fromId, offer.OfferId, offer.OfferSdp, CancellationToken.None) is { } answer)
+                        await from.HandleAnswerAsync(toId, offer.OfferId, answer, CancellationToken.None);
+                }
+                var one = Carry(b, idB, a, idA, fromB);
+                await Task.Delay(lag);
+                await Task.WhenAll(one, Carry(a, idA, b, idB, fromA));
+                var ok = await Until(() => Volatile.Read(ref gotA) > 0 && Volatile.Read(ref gotB) > 0, 15);
+                await Task.Delay(300);
+                return ok && sentA == gotB && sentB == gotA ? null : $"{lag} ms apart: A sent {sentA}, B got {gotB}, B sent {sentB}, A got {gotA}";
+            }
+            var bad = (await Task.WhenAll(Enumerable.Range(0, 8).Select(i => Pair(i * 12)))).OfType<string>().ToList();
+            if (bad.Count != 0) throw new Exception($"{bad.Count} of 8 pairs: {string.Join("; ", bad)}");
         }
 
         [TestMethod(Timeout = 60000)]

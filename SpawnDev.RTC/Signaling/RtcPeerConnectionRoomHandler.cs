@@ -43,6 +43,7 @@ public class RtcPeerConnectionRoomHandler : ISignalingRoomHandler, IDisposable
     {
         public required IRTCPeerConnection Pc { get; init; }
         public required string OfferIdHex { get; init; }
+        public required bool IsOurOffer { get; init; }
         public long Since { get; } = Environment.TickCount64;
         // No way to the other side found in this time, which is longer than one over a relay takes. Once there is a way, the handshake may take as long as it needs.
         public bool IsStuck => Environment.TickCount64 - Since > 7_000 && Pc.ConnectionState != "connected" && Pc.IceConnectionState is not ("connected" or "completed");
@@ -176,7 +177,7 @@ public class RtcPeerConnectionRoomHandler : ISignalingRoomHandler, IDisposable
 
         // Cheap pre-check so we don't build an answer we are only going to throw away.
         // TryInstallPeer re-decides authoritatively under the lock.
-        if (_peers.TryGetValue(remoteHex, out var seen) && !Displaces(offerIdHex, seen)) return null;
+        if (_peers.TryGetValue(remoteHex, out var seen) && !seen.IsStuck) return null;
 
         var config = CurrentConfig();
         var pc = RTCPeerConnectionFactory.Create(config);
@@ -202,7 +203,7 @@ public class RtcPeerConnectionRoomHandler : ISignalingRoomHandler, IDisposable
             throw;
         }
 
-        if (_disposed || !TryInstallPeer(remoteHex, new PeerEntry { Pc = pc, OfferIdHex = offerIdHex }))
+        if (_disposed || !TryInstallPeer(remoteHex, new PeerEntry { Pc = pc, OfferIdHex = offerIdHex, IsOurOffer = false }))
         {
             Drop(pc);
             return null;
@@ -223,8 +224,9 @@ public class RtcPeerConnectionRoomHandler : ISignalingRoomHandler, IDisposable
         var localDc = entry.dc;
         var remoteHex = Convert.ToHexString(remotePeerId).ToLowerInvariant();
 
+        var ours = new PeerEntry { Pc = pc, OfferIdHex = offerIdHex, IsOurOffer = true };
         // Cheap pre-check; TryInstallPeer re-decides authoritatively under the lock.
-        if (_peers.TryGetValue(remoteHex, out var seen) && !Displaces(offerIdHex, seen))
+        if (_peers.TryGetValue(remoteHex, out var seen) && !Displaces(ours, seen))
         {
             Drop(pc);
             return;
@@ -238,7 +240,7 @@ public class RtcPeerConnectionRoomHandler : ISignalingRoomHandler, IDisposable
             throw;
         }
 
-        if (_disposed || !TryInstallPeer(remoteHex, new PeerEntry { Pc = pc, OfferIdHex = offerIdHex }))
+        if (_disposed || !TryInstallPeer(remoteHex, ours))
         {
             Drop(pc);
             return;
@@ -260,19 +262,22 @@ public class RtcPeerConnectionRoomHandler : ISignalingRoomHandler, IDisposable
         => string.CompareOrdinal(candidateOfferIdHex, incumbentOfferIdHex) < 0;
 
     /// <summary>
-    /// Whether a new connection for a remote replaces the incumbent. An ESTABLISHED incumbent (<c>connected</c>) is never
-    /// replaced: the glare tie-break exists for two connections that are both still being set up. Before this, every
-    /// tracker re-announce that carried a fresh offer from an already-connected remote had a 50% chance (random offer ids)
-    /// of closing the healthy connection and replacing it, so a live session died about every re-announce interval
-    /// (found by SpawnDev.Swarm, 2026-11-29: a desktop pair lost its session at 64 s, a browser tab at 27 s, with the tracker
-    /// re-announcing every 30 s).
+    /// Whether a new connection for a remote replaces the incumbent. Both sides have to come to the same answer, and neither knows whether the other one
+    /// counts a connection as established yet, so that decides nothing here (up to 2.5.31 it did: one side gave the first connection up for the second while
+    /// it was established for the other, which refused the second, and both were gone).
+    /// <list type="bullet">
+    /// <item>An offer from the peer never replaces a connection: it was sent before the peer knew of this one, and is simply not answered.</item>
+    /// <item>An answer to an offer of ours says that the peer uses that connection now. Only when we have answered an offer of the peer's meanwhile, both
+    /// sides hold two, and the lower offer id wins.</item>
+    /// <item>A connection that finds no way to the other side gives way to both.</item>
+    /// </list>
     /// </summary>
-    private static bool Displaces(string candidateOfferIdHex, PeerEntry incumbent)
-        => incumbent.Pc.ConnectionState != "connected" && (incumbent.IsStuck || Wins(candidateOfferIdHex, incumbent.OfferIdHex));
+    private static bool Displaces(PeerEntry candidate, PeerEntry incumbent)
+        => incumbent.IsStuck || (candidate.IsOurOffer && (incumbent.IsOurOffer || Wins(candidate.OfferIdHex, incumbent.OfferIdHex)));
 
     /// <summary>
     /// Installs <paramref name="entry"/> as the connection for <paramref name="remoteHex"/>,
-    /// applying <see cref="Wins"/> against any incumbent. Returns false if the incumbent wins,
+    /// applying <see cref="Displaces"/> against any incumbent. Returns false if the incumbent wins,
     /// in which case the caller must close and dispose its connection. A displaced incumbent is
     /// closed here, after the swap, so <see cref="WirePeer"/>'s identity guard sees the winner.
     /// </summary>
@@ -283,7 +288,7 @@ public class RtcPeerConnectionRoomHandler : ISignalingRoomHandler, IDisposable
         {
             if (_peers.TryGetValue(remoteHex, out var incumbent))
             {
-                if (!Displaces(entry.OfferIdHex, incumbent)) return false;
+                if (!Displaces(entry, incumbent)) return false;
                 displaced = incumbent.Pc;
             }
             _peers[remoteHex] = entry;

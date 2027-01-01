@@ -5,6 +5,9 @@
 - **Fix: when the first connection of two peers failed, they met again only with the tracker's next regular announce,** after 30 s with our tracker and up to minutes with others. Now the client
   asks again after about 8, 16 and 30 s, as long as the tracker counts more peers in the room than are connected (`RtcPeerConnectionRoomHandler.AsksAgainSoon`, on by default; own handlers:
   `ISignalingRoomHandler.Missing`). A connection that found no way to the other side in 7 s no longer keeps a new one out.
+- **Fix: two peers that came into a room at the same moment could each give up the connection the other one kept,** when their offers crossed and the first connection was established for
+  one side and not yet for the other. Both were without a connection then, or what was sent first was lost. Now an offer never replaces a connection both sides have, and an answer, which
+  says that the other side has changed, is followed. Works with older versions on the other side too.
 - **Fix (SpawnDev.RTC.Server): the UDP tracker lost requests when many came at once while the processor was busy.**
 
 ## 2.5.31 (2026-12-31)
