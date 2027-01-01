@@ -4,6 +4,8 @@
 
 - **Fix (Safari, every browser on an iPhone): connections made at the same moment now and then never connected.** Safari loses connections that look for their addresses while many others
   do, as a tracker client's offers did. Two at a time take their turn there now. Other browsers are not affected.
+- **Fix (Safari up to 18, iPhone): a peer that left could stay on the other side's list for a while.** Safari loses the goodbye of a connection that is closed in the same moment as
+  another one. The data channels are closed first there now, and the connection 100 ms later; `ConnectionState` is "closed" at once, as before.
 
 ## 2.5.30 (2026-12-31)
 

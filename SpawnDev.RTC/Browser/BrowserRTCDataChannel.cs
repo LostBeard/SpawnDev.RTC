@@ -188,7 +188,22 @@ namespace SpawnDev.RTC.Browser
             NativeChannel.OnBufferedAmountLow -= HandleBufferedAmountLow;
             NativeChannel.OnMessage -= HandleMessage;
             NativeChannel.OnError -= HandleError;
-            NativeChannel.Dispose();
+            if (!_closedByConnection || ReadyState == "closed") NativeChannel.Dispose(); // else CloseForConnection does it
+        }
+
+        // In Safari a connection closes its channels before itself (BrowserRTCPeerConnection.Close), also those somebody has disposed, which does not close them.
+        private bool _closedByConnection;
+        internal void KeepForConnection() => _closedByConnection = true;
+        internal void CloseForConnection()
+        {
+            if (!_closedByConnection) return;
+            _closedByConnection = false;
+            try
+            {
+                NativeChannel.Close();
+                if (_disposed) NativeChannel.Dispose();
+            }
+            catch (Exception) { } // was closed and disposed before
         }
     }
 }

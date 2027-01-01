@@ -20,10 +20,10 @@ namespace SpawnDev.RTC.Browser
 
         private bool _disposed;
 
-        public string ConnectionState => NativeConnection.ConnectionState;
-        public string IceConnectionState => NativeConnection.IceConnectionState;
+        public string ConnectionState => _leaving != null ? "closed" : NativeConnection.ConnectionState;
+        public string IceConnectionState => _leaving != null ? "closed" : NativeConnection.IceConnectionState;
         public string IceGatheringState => NativeConnection.IceGatheringState;
-        public string SignalingState => NativeConnection.SignalingState;
+        public string SignalingState => _leaving != null ? "closed" : NativeConnection.SignalingState;
         public bool? CanTrickleIceCandidates => NativeConnection.CanTrickleIceCandidates;
 
         public RTCSessionDescriptionInit? LocalDescription => MapDesc(NativeConnection.LocalDescription);
@@ -272,8 +272,7 @@ namespace SpawnDev.RTC.Browser
                     Id = options.Id,
                 };
             }
-            var channel = NativeConnection.CreateDataChannel(label, jsOptions);
-            return new BrowserRTCDataChannel(channel);
+            return Keep(new BrowserRTCDataChannel(NativeConnection.CreateDataChannel(label, jsOptions)));
         }
 
         public async Task<RTCSessionDescriptionInit> CreateOffer()
@@ -586,10 +585,39 @@ namespace SpawnDev.RTC.Browser
             return null;
         }
 
+        // Safari loses the goodbye of a connection that is closed in the same moment as another one: the other side then believes for 6 s and more that we are still there.
+        // Measured 2026-12-31 with plain JavaScript: of two closed at once, on an iPhone exactly one was heard in every one of 36 rounds, in Safari 18 three of five. With the
+        // channels closed first and the connection 100 ms later, all 120. For our own side the connection is closed at once.
+        private static readonly TimeSpan Goodbye = TimeSpan.FromMilliseconds(100);
+        private readonly List<BrowserRTCDataChannel> _channels = new();
+        private Task? _leaving;
+
+        private BrowserRTCDataChannel Keep(BrowserRTCDataChannel channel)
+        {
+            if (TakesTurns)
+            {
+                channel.KeepForConnection();
+                _channels.Add(channel);
+            }
+            return channel;
+        }
+
         public void Close()
         {
-            NativeConnection.Close();
+            if (_leaving != null) return;
+            if (TakesTurns && _channels.Count > 0 && NativeConnection.ConnectionState == "connected")
+                _leaving = LeaveAsync();
+            else NativeConnection.Close();
+            foreach (var channel in _channels) channel.CloseForConnection();
+            _channels.Clear();
             EndTurn();
+        }
+
+        private async Task LeaveAsync()
+        {
+            await Task.Delay(Goodbye);
+            NativeConnection.Close();
+            if (_disposed) NativeConnection.Dispose();
         }
 
         // 🔴 Every handler disposes its event. An event keeps its target, this connection, and an undisposed one is held until .NET's garbage
@@ -615,7 +643,7 @@ namespace SpawnDev.RTC.Browser
         {
             using var _ = e;
             var channel = e.Channel;
-            OnDataChannel?.Invoke(new BrowserRTCDataChannel(channel));
+            OnDataChannel?.Invoke(Keep(new BrowserRTCDataChannel(channel)));
         }
 
         private void HandleConnectionStateChange(Event e)
@@ -692,9 +720,8 @@ namespace SpawnDev.RTC.Browser
             NativeConnection.OnIceConnectionStateChange -= HandleIceConnectionStateChange;
             NativeConnection.OnIceGatheringStateChange -= HandleIceGatheringStateChange;
             NativeConnection.OnNegotiationNeeded -= HandleNegotiationNeeded;
-            NativeConnection.Close();
-            NativeConnection.Dispose();
-            EndTurn();
+            Close();
+            if (_leaving is not { IsCompleted: false }) NativeConnection.Dispose(); // else LeaveAsync does it
         }
     }
 }
