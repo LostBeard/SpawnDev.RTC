@@ -24,5 +24,7 @@ or before that may be missing: add them when they turn up. Technical plans are i
 
 ## Open, found by us
 
+- **SpawnDev.RTC.Server: the UDP tracker lost requests when a burst came while the processor was busy** (12-31, `UdpTracker_BrokenPackets_DoNotStopIt` failed once on NV1080 at half its cores). Windows keeps 64 KB for a
+  socket; 300 small packets and one of 60,000 bytes fill it, and the next one is dropped (shown without our code: 301 of 302 arrive, with 1 MB all). Fixed in the source after 2.5.30, goes out with the next server package.
 - **The DTLS handshake on the desktop is slow when the PC is far overloaded** (12-31, i7-4770, 40 endless loops on 8 threads): 3 to 14 s, and 0.01 to 0.12 s on a free PC. Everything after it took less than a second. Two of
   Swarm's desktop tests (20 s for the channels) failed there with 2.5.29 and with 2.5.30 alike. To find out: does it lose its time to changes between threads, and would a higher priority for the handshake's own thread help?

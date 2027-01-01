@@ -59,6 +59,7 @@ public sealed class UdpTracker : IAsyncDisposable
                 const int SIO_UDP_CONNRESET = -1744830452;
                 _socket.IOControl(SIO_UDP_CONNRESET, [0, 0, 0, 0], null);
             }
+            _socket.ReceiveBufferSize = 1 << 20; // With the 64 KB that Windows gives, requests are lost when a burst comes while the processor is busy; a client asks again only after 15 s.
             _socket.Bind(new IPEndPoint(address, port));
         }
         catch
