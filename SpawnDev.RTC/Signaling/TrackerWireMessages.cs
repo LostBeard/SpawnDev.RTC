@@ -28,6 +28,10 @@ internal sealed class TrackerAnnounceMessage
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("trackerid")] public string? TrackerId { get; set; }
+
+    /// <summary>This client wants to hear when a peer's socket ends. Other trackers do not know the field.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("peer_gone")] public bool? PeerGone { get; set; }
 }
 
 /// <summary>One offer of an announce.</summary>

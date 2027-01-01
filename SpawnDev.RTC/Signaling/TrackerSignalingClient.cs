@@ -179,6 +179,7 @@ public sealed class TrackerSignalingClient : ISignalingClient
         LocalPeerId = (byte[])peerId.Clone();
         _peerIdBinary = ToBinaryString(LocalPeerId);
         NetworkWatch.Changed += CheckConnection;
+        NetworkWatch.Leaving += OnLeaving;
         _ = OpenSocketAsync();
     }
 
@@ -255,6 +256,7 @@ public sealed class TrackerSignalingClient : ISignalingClient
             Left = options.Left,
             Event = !string.IsNullOrEmpty(options.Event) ? options.Event : null,
             TrackerId = _trackerId,
+            PeerGone = _handlers.TryGetValue(infoHashBinary, out var listener) && listener.WantsPeerGone ? true : null,
         };
 
         if (options.Event == "stopped")
@@ -494,6 +496,10 @@ public sealed class TrackerSignalingClient : ISignalingClient
         else if (Environment.TickCount64 - Volatile.Read(ref _attemptAt) > 3_000) { try { attempt.Cancel(); } catch (ObjectDisposedException) { } }
     }
 
+    // The page is being left. Chrome on Android keeps such a page in its memory and the socket open, and the tracker had the peer in the room for up to
+    // 9 s more; closed here, it knew within 0.13 s (Galaxy S25, 2027-01-01). A page that is shown again from that memory connects at once (CheckConnection).
+    private void OnLeaving() { if (_connected && _ws is { } ws) OnSocketClose(ws); }
+
     private async Task CheckSocketAsync()
     {
         if (_ws is not { } ws || _lastAnnounceOptions.IsEmpty) return; // without a room there is nothing that the tracker would answer
@@ -579,6 +585,15 @@ public sealed class TrackerSignalingClient : ISignalingClient
                 _ = OnAnnounceResponseAsync(root.Clone());
             else if (action == "turn_credentials")
                 OnTurnCredentialsResponse(root);
+            else if (action == "peer_gone")
+            {
+                if (root.TryGetProperty("info_hash", out var room) && room.GetString() is { } wire && _handlers.TryGetValue(wire, out var handler)
+                    && root.TryGetProperty("peer_id", out var gone) && gone.GetString() is { Length: 20 } id && id != _peerIdBinary)
+                {
+                    try { handler.PeerGone(FromBinaryString(id)); }
+                    catch (Exception ex) { OnWarning?.Invoke("PeerGone failed: " + ex.Message); }
+                }
+            }
             else if (action == "scrape")
             {
                 // Scrape responses not surfaced yet. Future work.
@@ -1046,6 +1061,7 @@ public sealed class TrackerSignalingClient : ISignalingClient
         Destroyed = true;
         _connected = false;
         NetworkWatch.Changed -= CheckConnection;
+        NetworkWatch.Leaving -= OnLeaving;
 
         _reconnectTimer?.Dispose();
         _announceTimer?.Dispose();

@@ -2236,6 +2236,75 @@ namespace SpawnDev.RTC.DemoConsole.UnitTests
         }
 
         /// <summary>
+        /// The tracker tells the peers that asked for it when another one's connection ends, also when the page is only being left (the browser keeps it, and
+        /// its socket, in memory). Nobody else gets the message, and a peer that is back with a new connection before its old one ends is not gone.
+        /// </summary>
+        [TestMethod(Timeout = 60000)]
+        public async Task TrackerSignaling_TellsWhenAPeerIsGone()
+        {
+            int httpPort = GetFreeTcpPort();
+            var builder = WebApplication.CreateBuilder();
+            builder.Logging.ClearProviders();
+            builder.WebHost.ConfigureKestrel(o => o.Listen(IPAddress.Loopback, httpPort));
+            var app = builder.Build();
+            app.UseWebSockets();
+            app.UseRtcSignaling("/announce", new TrackerServerOptions { AnnounceIntervalSeconds = 120 });
+            await app.StartAsync();
+            var clients = new List<TrackerSignalingClient>();
+            try
+            {
+                var room = RoomKey.Random();
+                async Task<(TrackerSignalingClient Client, CountingRoomHandler Handler, string Id)> JoinAsync(bool listens, byte[]? id = null, int offers = 0)
+                {
+                    id ??= RandomNumberGenerator.GetBytes(20);
+                    var handler = new CountingRoomHandler { Listens = listens };
+                    var client = new TrackerSignalingClient($"ws://127.0.0.1:{httpPort}/announce", id) { ReconnectDelayOverride = TimeSpan.FromMinutes(10) };
+                    clients.Add(client);
+                    client.Subscribe(room, handler);
+                    var answered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    client.OnSwarmStats += (_, _) => answered.TrySetResult();
+                    await client.AnnounceAsync(room, new AnnounceOptions { Event = "started", NumWant = offers });
+                    await answered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                    return (client, handler, Convert.ToHexString(id));
+                }
+                static async Task UntilAsync(Func<bool> done, string what)
+                {
+                    for (var end = Environment.TickCount64 + 5000; !done(); await Task.Delay(20)) if (Environment.TickCount64 > end) throw new Exception("not within 5 s: " + what);
+                }
+                var listener = await JoinAsync(true);
+                // An answer and another room, both without the wish, do not take it back (an answer did, 2027-01-01).
+                var first = await JoinAsync(true, offers: 1);
+                await UntilAsync(() => first.Handler.Answers == 1, "the listener's answer");
+                var otherRoom = RoomKey.Random();
+                listener.Client.Subscribe(otherRoom, new CountingRoomHandler());
+                await listener.Client.AnnounceAsync(otherRoom, new AnnounceOptions { Event = "started", NumWant = 0 });
+                var deaf = await JoinAsync(false);
+                await Task.Delay(200);
+                await first.Client.DisposeAsync();
+                await UntilAsync(() => listener.Handler.Gone.Contains(first.Id), "the word that a client that was disposed is gone");
+
+                var again = await JoinAsync(true);
+                var back = await JoinAsync(true, Convert.FromHexString(again.Id));
+                await again.Client.DisposeAsync();
+                await Task.Delay(1000);
+                if (listener.Handler.Gone.Contains(again.Id)) throw new Exception("a peer that is back with a new connection was called gone");
+
+                NetworkWatch.RaiseLeaving();   // all clients of this process: who is left to hear it depends on the order, the tracker's list does not
+                await UntilAsync(() => clients.All(c => !c.IsConnected), "all sockets closed when the page is left");
+                var late = await JoinAsync(true);
+                NetworkWatch.Raise();
+                await UntilAsync(() => listener.Client.IsConnected && deaf.Client.IsConnected && back.Client.IsConnected, "the page is shown again, and its clients connect at once");
+                if (deaf.Handler.Gone.Count != 0) throw new Exception("a client that did not ask was told");
+                if (listener.Handler.Gone.Contains(listener.Id)) throw new Exception("a client was told that it is gone itself");
+            }
+            finally
+            {
+                foreach (var client in clients) await client.DisposeAsync();
+                await app.StopAsync();
+            }
+        }
+
+        /// <summary>
         /// The tracker passes an offer on only to a peer that is there, so a client that knows how many there are makes no more (at least two). In Safari
         /// five offers took 2.7 s, and the one that was needed waited for the others (iPhone 17, 2027-01-01).
         /// </summary>
@@ -2297,6 +2366,10 @@ namespace SpawnDev.RTC.DemoConsole.UnitTests
             private int _createOffersCalls;
             public int CreateOffersCalls => Volatile.Read(ref _createOffersCalls);
             public volatile int LastCount;
+            public bool Listens;
+            public bool WantsPeerGone => Listens;
+            public readonly System.Collections.Concurrent.ConcurrentBag<string> Gone = new();
+            public void PeerGone(byte[] remotePeerId) => Gone.Add(Convert.ToHexString(remotePeerId));
 
             public Task<IReadOnlyList<SignalingOffer>> CreateOffersAsync(int count, CancellationToken ct)
             {
@@ -2313,10 +2386,10 @@ namespace SpawnDev.RTC.DemoConsole.UnitTests
             }
 
             public Task<string?> HandleOfferAsync(byte[] remotePeerId, byte[] offerId, string offerSdp, CancellationToken ct)
-                => Task.FromResult<string?>(null);
+                => Task.FromResult(Listens ? "v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\n" : null);
 
-            public Task HandleAnswerAsync(byte[] remotePeerId, byte[] offerId, string answerSdp, CancellationToken ct)
-                => Task.CompletedTask;
+            public volatile int Answers;
+            public Task HandleAnswerAsync(byte[] remotePeerId, byte[] offerId, string answerSdp, CancellationToken ct) { Interlocked.Increment(ref Answers); return Task.CompletedTask; }
         }
 
         // --- Helpers ---------------------------------------------------------------

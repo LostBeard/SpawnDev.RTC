@@ -30,6 +30,11 @@ internal static class NetworkWatch
         remove { lock (_lock) _changed -= value; }
     }
 
+    /// <summary>Raised when the page is being left, in its last moment: only what is done at once still happens. In a browser's page only.</summary>
+    public static event Action? Leaving;
+
+    internal static void RaiseLeaving() { foreach (Action one in Leaving?.GetInvocationList() ?? []) { try { one(); } catch { } } }
+
     internal static void Raise()
     {
         lock (_lock)
@@ -61,6 +66,7 @@ internal static class NetworkWatch
             _document = window.Document;
             window.OnOnline += OnOnline;
             window.OnPageShow += OnPageShow;
+            window.OnPageHide += OnPageHide;
             if (_document is { } document)
             {
                 document.OnVisibilityChange += OnVisibility;
@@ -76,6 +82,7 @@ internal static class NetworkWatch
     private static void OnResume(Event e) { using (e) Raise(); }
     private static void OnOnline(Event e) { using (e) Raise(); }
     private static void OnPageShow(PageTransitionEvent e) { using (e) if (e.Persisted) Raise(); }
+    private static void OnPageHide(PageTransitionEvent e) { using (e) RaiseLeaving(); }
     private static void OnVisibility(Event e)
     {
         using (e)

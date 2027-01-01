@@ -190,7 +190,7 @@ public sealed partial class TrackerSignalingServer
             // Only this connection's entry: a peer that reconnected is registered under the same id with its new socket, and the end of
             // the old one (often noticed much later) must not take it out of the room.
             foreach (var room in _rooms.Values)
-                room.Peers.TryRemove(new KeyValuePair<string, SignalingPeer>(peer.PeerId, peer));
+                if (room.Peers.TryRemove(new KeyValuePair<string, SignalingPeer>(peer.PeerId, peer)) && !stopping.IsCancellationRequested) _ = TellPeerGoneAsync(room, peer.PeerId);
             foreach (var room in _rooms.Values) RemoveRoomIfEmpty(room);
         }
     }
@@ -390,11 +390,13 @@ public sealed partial class TrackerSignalingServer
         // reflect post-stop state - matches JS reference (parity-harness scenario E).
         if (msg.Event == "stopped")
         {
-            room.Peers.TryRemove(new KeyValuePair<string, SignalingPeer>(peer.PeerId, peer));
+            if (room.Peers.TryRemove(new KeyValuePair<string, SignalingPeer>(peer.PeerId, peer))) _ = TellPeerGoneAsync(room, peer.PeerId);
             peer.RoomStates.TryRemove(room.RoomKey, out _);
+            peer.WantsPeerGone.TryRemove(room.RoomKey, out _);
         }
         else
         {
+            if (msg.PeerGone == true) peer.WantsPeerGone[room.RoomKey] = true; else peer.WantsPeerGone.TryRemove(room.RoomKey, out _);
             peer.RoomStates.TryGetValue(room.RoomKey, out var previous);
             var state = TrackerPeerState.FromAnnounce(msg.Event, msg.Left, previous);
             peer.RoomStates[room.RoomKey] = state;
@@ -528,6 +530,25 @@ public sealed partial class TrackerSignalingServer
                 Diag($"evicted stale peer {p.PeerId} lastAnnounce={p.LastAnnounce:HH:mm:ss} state={p.WebSocket.State}");
             }
         }
+    }
+
+    // In a large room only the newest hear it: somebody who comes and goes all the time must not make the server write to thousands.
+    private const int TellAtMost = 50;
+
+    /// <summary>
+    /// Tells the peers of a room that asked for it that the connection of one of them has ended. They are connected to each other directly and notice a page
+    /// that was closed only by its silence. To them it is a hint: a peer can lose its tracker and still be there.
+    /// </summary>
+    private async Task TellPeerGoneAsync(SignalingRoomInfo room, string peerId)
+    {
+        try
+        {
+            var listeners = room.Peers.Values.Where(p => p.WantsPeerGone.ContainsKey(room.RoomKey)).OrderByDescending(p => p.LastAnnounce).Take(TellAtMost).ToArray();
+            if (listeners.Length == 0) return;
+            var text = BinaryJsonSerializer.Serialize(new PeerGoneMessage { InfoHash = room.RoomKey, PeerId = peerId });
+            await Task.WhenAll(listeners.Select(p => SendTextAsync(p, text)));
+        }
+        catch (Exception ex) { Diag($"telling that a peer is gone failed: {ex.Message}"); }
     }
 
     /// <summary>Closes a connection because the server stops: 1001, and an end after a second for a client that does not answer.</summary>

@@ -116,6 +116,18 @@ public class RtcPeerConnectionRoomHandler : ISignalingRoomHandler, IDisposable
     /// </summary>
     public event Action<string>? OnPeerDisconnected;
 
+    /// <summary>
+    /// Raised when the tracker says that a peer's connection to it has ended, with the peer's id (hex): its page was closed, most likely. Only a hint, see
+    /// <see cref="ISignalingRoomHandler.PeerGone"/>. Subscribe before the first announce. Only SpawnDev.RTC.Server says it.
+    /// </summary>
+    public event Action<string>? OnPeerGone;
+
+    /// <inheritdoc/>
+    public virtual bool WantsPeerGone => OnPeerGone != null;
+
+    /// <inheritdoc/>
+    public virtual void PeerGone(byte[] remotePeerId) { if (!_disposed) OnPeerGone?.Invoke(Convert.ToHexString(remotePeerId).ToLowerInvariant()); }
+
     public RtcPeerConnectionRoomHandler(RTCPeerConnectionConfig? config = null)
     {
         _config = config;

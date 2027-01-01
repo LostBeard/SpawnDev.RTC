@@ -24,6 +24,15 @@ internal sealed class WireMessage
     public long? Downloaded { get; set; }
     public long? Uploaded { get; set; }
     public long? Left { get; set; }
+    public bool? PeerGone { get; set; }
+}
+
+/// <summary>Tells a peer that asked for it (<c>peer_gone</c> in its announce) that the connection of another one in its room has ended.</summary>
+internal sealed class PeerGoneMessage
+{
+    [JsonPropertyName("action")] public string Action { get; set; } = "peer_gone";
+    [JsonPropertyName("info_hash")] public string InfoHash { get; set; } = "";
+    [JsonPropertyName("peer_id")] public string PeerId { get; set; } = "";
 }
 
 /// <summary>

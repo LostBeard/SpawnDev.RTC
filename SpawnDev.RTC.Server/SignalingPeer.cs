@@ -32,6 +32,9 @@ public sealed class SignalingPeer
     /// </summary>
     public string ConnId { get; internal set; } = "";
 
+    // The rooms in which it asked to be told when another peer's connection ends.
+    internal ConcurrentDictionary<string, bool> WantsPeerGone { get; } = new();
+
     /// <summary>
     /// True when the peer's most recent announce reported <c>left=0</c> or
     /// <c>event=completed</c>. Counted as a seeder in swarm stats.

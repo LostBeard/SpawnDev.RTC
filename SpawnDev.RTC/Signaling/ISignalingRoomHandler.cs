@@ -35,4 +35,13 @@ public interface ISignalingRoomHandler
     /// again after about 8, 16 and 30 seconds, and not only with the next regular announce. 0, the default: no hurry.
     /// </summary>
     int Missing(int others) => 0;
+
+    /// <summary>True: the tracker is asked to say when a peer's connection to it ends (<see cref="PeerGone"/>). Only SpawnDev.RTC.Server does.</summary>
+    bool WantsPeerGone => false;
+
+    /// <summary>
+    /// The connection of this peer to the tracker has ended: its page was closed, most likely. Only a hint: a peer can lose the tracker and still be
+    /// connected to this one, and a tracker can say anything. Ask the peer itself before you give it up.
+    /// </summary>
+    void PeerGone(byte[] remotePeerId) { }
 }
