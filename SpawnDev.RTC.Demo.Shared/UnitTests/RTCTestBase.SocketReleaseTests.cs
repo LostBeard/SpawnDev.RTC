@@ -51,7 +51,7 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
         {
             var types = typeof(RTCPeerConnectionFactory).Assembly.GetTypes().Where(t => !t.IsNested && (t.Namespace is "SpawnDev.RTC" or "SpawnDev.RTC.Signaling")).ToDictionary(t => t.Name);
             var wrong = new List<string>();
-            foreach (var (name, properties) in new[] { ("TrackerAnnounceMessage", 10), ("TrackerAnswerMessage", 7), ("RTCIceCandidateInit", 4), ("RTCSessionDescriptionInit", 2), ("RTCIceServerConfig", 3),
+            foreach (var (name, properties) in new[] { ("TrackerAnnounceMessage", 11), ("TrackerAnswerMessage", 7), ("RTCIceCandidateInit", 4), ("RTCSessionDescriptionInit", 2), ("RTCIceServerConfig", 3),
                 ("RTCPeerConnectionConfig", 9), ("RTCMediaTrackSettings", 11) })   // these two lose properties in this app without SpawnDev.RTC.Keep.xml
             {
                 int found = types.TryGetValue(name, out var t) ? t.GetProperties().Count(p => p.GetMethod != null && p.SetMethod != null) : -1;
