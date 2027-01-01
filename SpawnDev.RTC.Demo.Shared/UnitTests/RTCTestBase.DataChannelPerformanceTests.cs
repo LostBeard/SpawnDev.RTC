@@ -117,6 +117,9 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
         [TestMethod(Timeout = 180_000)]
         public async Task DataChannel_BufferedAmountLowBackpressure_64KB_KeepsThroughput()
         {
+            // Measured 2027-01-01 with plain JavaScript in four sessions: 289 standstills of more than 3 s in 424 transfers in Safari 17.3, with the buffer
+            // above the threshold; none in 869 in Safari 18.4. They end by themselves, mostly within seconds.
+            if (BrowserIs("Version/16.") || BrowserIs("Version/17.")) throw new UnsupportedTestException("the data channel of Safari 16 and 17 itself stands still for seconds in a transfer like this");
             var (a, b, chA, chB) = await OpenPerfChannelAsync();
             try
             {
