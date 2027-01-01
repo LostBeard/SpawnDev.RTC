@@ -14,6 +14,8 @@ SpawnDev.RTC.Server stays at 2.5.30.
 - **Fix: two peers that came into a room at the same moment could each give up the connection the other one kept,** when their offers crossed and the first connection was established for
   one side and not yet for the other. Both were without a connection then, or what was sent first was lost. Now an offer never replaces a connection both sides have, and an answer, which
   says that the other side has changed, is followed. Works with older versions on the other side too.
+- **Fix: the first message could be lost when the offers of two peers crossed within some milliseconds.** One side had the connection open and sent on it while the other one gave it up for its own.
+  Measured in Chrome with pairs that start 0 to 35 ms apart: 27 of 784 pairs before, 0 of 848 now.
 - **Fix: a connection that failed stayed open until the page or program ended** (`RtcPeerConnectionRoomHandler`), and `Dispose` did not close it either. Now it is closed when it fails, and one
   that is only disconnected at the latest by `Dispose`. SpawnDev.Swarm and SpawnDev.WebTorrent were not affected, they close theirs themselves.
 

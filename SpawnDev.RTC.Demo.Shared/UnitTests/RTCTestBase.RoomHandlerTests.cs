@@ -254,6 +254,44 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
         }
 
         /// <summary>
+        /// The answer to B's offer is being used when A's own offer comes: B is taken already. Until then B could finish its answer to A in that moment and give
+        /// up the connection A had open. A's offer wins by its id, so only the order can decide for the other one.
+        /// </summary>
+        [TestMethod(Timeout = 60000)]
+        public async Task RoomHandler_AnswerBeingUsed_HasThePlace()
+        {
+            List<IRTCPeerConnection> madeA = new(), madeB = new(); List<string> droppedA = new(), droppedB = new();
+            using var a = OfferHandler(TimeSpan.FromMinutes(5), madeA, droppedA);
+            using var b = OfferHandler(TimeSpan.FromMinutes(5), madeB, droppedB);
+            byte[] idA = RandomNumberGenerator.GetBytes(20), idB = RandomNumberGenerator.GetBytes(20); var hexA = Convert.ToHexString(idA).ToLowerInvariant();
+            var (fromA, fromB) = await OffersAWinsAsync(a, b);
+            var answer = await a.HandleOfferAsync(idB, fromB.OfferId, fromB.OfferSdp, CancellationToken.None) ?? throw new Exception("fixture: A gave no answer");
+            var using_ = b.HandleAnswerAsync(idA, fromB.OfferId, answer, CancellationToken.None);
+            if (!b.ConnectedPeers.Contains(hexA)) throw new Exception("while B uses A's answer, the place is free for another connection");
+            var late = await b.HandleOfferAsync(idA, fromA.OfferId, fromA.OfferSdp, CancellationToken.None);
+            await using_;
+            if (late != null || droppedB.Count != 0) throw new Exception($"B changed to another connection (answer: {late != null}, closed: {droppedB.Count})");
+            if (!await Until(() => b.Missing(1) == 0 && a.Missing(1) == 0, 20)) throw new Exception("the two did not connect");
+        }
+
+        /// <summary>An answer that cannot be used leaves the place free.</summary>
+        [TestMethod(Timeout = 60000)]
+        public async Task RoomHandler_UnusableAnswer_LeavesThePlaceFree()
+        {
+            List<IRTCPeerConnection> madeA = new(), madeB = new(); List<string> droppedA = new(), droppedB = new();
+            using var a = OfferHandler(TimeSpan.FromMinutes(5), madeA, droppedA);
+            using var b = OfferHandler(TimeSpan.FromMinutes(5), madeB, droppedB);
+            byte[] idA = RandomNumberGenerator.GetBytes(20), idB = RandomNumberGenerator.GetBytes(20);
+            var fromA = (await a.CreateOffersAsync(1, CancellationToken.None))[0];
+            var failed = false;
+            try { await a.HandleAnswerAsync(idB, fromA.OfferId, "this is no answer", CancellationToken.None); } catch (Exception) { failed = true; }
+            if (!failed || droppedA.Count != 1) throw new Exception($"fixture: the answer was taken (failed: {failed}, closed: {droppedA.Count})");
+            if (a.ConnectedPeers.Count != 0) throw new Exception("the place is taken by a connection that is closed");
+            var fromB = (await b.CreateOffersAsync(1, CancellationToken.None))[0];
+            if (await a.HandleOfferAsync(idB, fromB.OfferId, fromB.OfferSdp, CancellationToken.None) == null) throw new Exception("the peer's next offer was refused");
+        }
+
+        /// <summary>
         /// Eight pairs whose offers cross, each at another moment. Whatever comes first, both end on one connection, and what was sent as soon as the channel
         /// opened arrives. The moment that lost it up to 2.5.31 is too short to be met here; <see cref="RoomHandler_OfferAfterTheAnswer_ChangesNothing"/> meets it.
         /// </summary>

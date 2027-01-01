@@ -237,8 +237,16 @@ public class RtcPeerConnectionRoomHandler : ISignalingRoomHandler, IDisposable
         var remoteHex = Convert.ToHexString(remotePeerId).ToLowerInvariant();
 
         var ours = new PeerEntry { Pc = pc, OfferIdHex = offerIdHex, IsOurOffer = true };
-        // Cheap pre-check; TryInstallPeer re-decides authoritatively under the lock.
-        if (_peers.TryGetValue(remoteHex, out var seen) && !Displaces(ours, seen))
+        bool first, loses;
+        lock (_peersLock)
+        {
+            // The place is taken before the answer is used: that takes some milliseconds, and our own answer to a crossing offer could be finished in
+            // them and take it (up to 2.5.31). The other side then had this connection open and sent on it, and here it was given up.
+            first = !_peers.TryGetValue(remoteHex, out var seen);
+            loses = !first && !Displaces(ours, seen!);
+            if (first) _peers[remoteHex] = ours;
+        }
+        if (loses)
         {
             Drop(pc);
             return;
@@ -248,11 +256,13 @@ public class RtcPeerConnectionRoomHandler : ISignalingRoomHandler, IDisposable
         try { await pc.SetRemoteDescription(new RTCSessionDescriptionInit { Type = "answer", Sdp = answerSdp }).ConfigureAwait(false); }
         catch
         {
+            if (first) _peers.TryRemove(new KeyValuePair<string, PeerEntry>(remoteHex, ours));
             Drop(pc);
             throw;
         }
 
-        if (_disposed || !TryInstallPeer(remoteHex, ours))
+        // (one that was first and is not there any more has ended meanwhile, or given way to a newer one)
+        if (_disposed || !(first ? _peers.TryGetValue(remoteHex, out var now) && ReferenceEquals(now, ours) : TryInstallPeer(remoteHex, ours)))
         {
             Drop(pc);
             return;
