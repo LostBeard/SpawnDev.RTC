@@ -438,7 +438,7 @@ SpawnDev.RTC maintains a [fork of SipSorcery](https://github.com/LostBeard/sipso
 
 MIT License - see [LICENSE.txt](LICENSE.txt)
 
-This covers our own code. On desktop and in the STUN/TURN server it uses a fork of SipSorcery, whose license is **not** plain BSD 3-Clause: it forbids use in Israel and the Occupied Territories, and asks for non-commercial use and sharing under the same terms. Browsers do not use it. The full text is in [LICENSE.txt](LICENSE.txt). We are [replacing it with our own MIT code](Plans/PLAN-Own-WebRTC.md).
+This covers our own code. On desktop and in the STUN/TURN server it uses a fork of SipSorcery, whose license is **not** plain BSD 3-Clause: it forbids use in Israel and the Occupied Territories, and its text asks for non-commercial use and sharing under the same terms. Browsers do not use it. Its author has said in public that commercial use is meant to be unrestricted ([#1838](https://github.com/sipsorcery-org/sipsorcery/issues/1838#issuecomment-5867496013)), and that the regional part also covers products that will be used in Israel ([#1448](https://github.com/sipsorcery-org/sipsorcery/issues/1448#issuecomment-3106912060)). The full text is in [LICENSE.txt](LICENSE.txt). 2.5.33 is meant to be the last release with it: [our own MIT code](Plans/PLAN-Own-WebRTC.md) takes its place.
 
 ## 🖖 The SpawnDev Crew
 

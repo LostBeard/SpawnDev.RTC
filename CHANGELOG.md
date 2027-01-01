@@ -15,8 +15,9 @@
   the peers that want to know: `RtcPeerConnectionRoomHandler.OnPeerGone`, or `ISignalingRoomHandler.WantsPeerGone` and `PeerGone`. It is a hint, a peer can lose the tracker and still be connected.
   Needs the next SpawnDev.RTC.Server; with other trackers nothing changes. A page that is left also closes that connection itself, for Chrome on Android can keep it open for some seconds.
 
-- **The license of SipSorcery is named correctly.** `LICENSE.txt` and the README called it BSD 3-Clause and left out its additional restriction. Nothing has changed in the license; we are replacing that library with our own
-  MIT code (`Plans/PLAN-Own-WebRTC.md`).
+- **The license of SipSorcery is named correctly.** `LICENSE.txt` and the README called it BSD 3-Clause and left out its additional restriction. Nothing has changed in the license.
+- **This is meant to be the last release with SipSorcery;** our own MIT code takes its place (`Plans/PLAN-Own-WebRTC.md`). Thank you, Aaron Clauson and all contributors: without your work there would be no SpawnDev.RTC on the
+  desktop, and we have learned a lot from it.
 
 ## 2.5.32 (2027-01-01)
 
