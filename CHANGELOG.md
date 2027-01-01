@@ -8,6 +8,8 @@
 - **Fix: two peers that came into a room at the same moment could each give up the connection the other one kept,** when their offers crossed and the first connection was established for
   one side and not yet for the other. Both were without a connection then, or what was sent first was lost. Now an offer never replaces a connection both sides have, and an answer, which
   says that the other side has changed, is followed. Works with older versions on the other side too.
+- **Fix: a connection that failed stayed open until the page or program ended** (`RtcPeerConnectionRoomHandler`), and `Dispose` did not close it either. Now it is closed when it fails, and one
+  that is only disconnected at the latest by `Dispose`. SpawnDev.Swarm and SpawnDev.WebTorrent were not affected, they close theirs themselves.
 - **Fix (SpawnDev.RTC.Server): the UDP tracker lost requests when many came at once while the processor was busy.**
 
 ## 2.5.31 (2026-12-31)

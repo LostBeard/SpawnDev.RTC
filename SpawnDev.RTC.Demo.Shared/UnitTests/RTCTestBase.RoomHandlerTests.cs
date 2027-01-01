@@ -122,16 +122,63 @@ namespace SpawnDev.RTC.Demo.Shared.UnitTests
             await a.HandleAnswerAsync(idB, fromA.OfferId, Bare(answerOfB), CancellationToken.None);
             lock (remoteChannels) if (remoteChannels.Count != 1) throw new Exception($"fixture: {remoteChannels.Count} channels after A's own offer was answered");
             await Task.Delay(7500); // now it counts as stuck
-            // Firefox gives a connection without addresses up by itself after 5 s ("failed"): then there is nothing left to close.
+            // Firefox gives a connection without addresses up by itself after 5 s ("failed"), and the handler closes it then: nothing is left to drop.
             var own = madeA[0].ConnectionState;
             go.SetResult();
             var answerOfA = await late ?? throw new Exception("A refused the offer though its own connection is stuck");
-            if (droppedA.Count != 1 && !(droppedA.Count == 0 && own == "failed")) throw new Exception($"A closed {droppedA.Count} connections, not only its own that lost ({own})");
+            if (droppedA.Count != 1 && !(droppedA.Count == 0 && own is "failed" or "closed")) throw new Exception($"A closed {droppedA.Count} connections, not only its own that lost ({own})");
             await b.HandleAnswerAsync(idA, fromB.OfferId, answerOfA, CancellationToken.None);
             if (!await Until(() => { lock (remoteChannels) return remoteChannels.Count == 2 && remoteChannels[1].Channel.ReadyState == "open"; }, 20))
                 throw new Exception($"no open channel from B: {remoteChannels.Count} channels, {answering!.ConnectionState}");
             if (ReferenceEquals(remoteChannels[0].Pc, answering)) throw new Exception("the channel of A's own offer names the other connection");
             if (!ReferenceEquals(remoteChannels[1].Pc, answering)) throw new Exception("the channel from B names the connection that was given up");
+        }
+
+        // Two handlers with one connection between them, of which B's side then ends. Returns A's connection once A has told that the peer is gone.
+        private static async Task<IRTCPeerConnection> LostPeerAsync(RtcPeerConnectionRoomHandler a, RtcPeerConnectionRoomHandler b, List<IRTCPeerConnection> madeA, List<IRTCPeerConnection> madeB)
+        {
+            byte[] idA = RandomNumberGenerator.GetBytes(20), idB = RandomNumberGenerator.GetBytes(20); int gone = 0;
+            a.OnPeerDisconnected += _ => Interlocked.Increment(ref gone);
+            var offer = (await a.CreateOffersAsync(1, CancellationToken.None))[0];
+            var answer = await b.HandleOfferAsync(idA, offer.OfferId, offer.OfferSdp, CancellationToken.None) ?? throw new Exception("fixture: B gave no answer");
+            await a.HandleAnswerAsync(idB, offer.OfferId, answer, CancellationToken.None);
+            if (!await Until(() => madeA[0].ConnectionState == "connected", 20)) throw new Exception($"fixture: not connected, {madeA[0].ConnectionState}");
+            madeB[0].Close();
+            if (!await Until(() => Volatile.Read(ref gone) == 1, 40)) throw new Exception($"A was not told that the peer is gone: {madeA[0].ConnectionState}");
+            return madeA[0];
+        }
+
+        /// <summary>A connection that failed was forgotten and stayed open until the page was closed (up to 2.5.31). A browser page may have only about 500.</summary>
+        [TestMethod(Timeout = 120000)]
+        public async Task RoomHandler_ConnectionThatFailed_IsClosed()
+        {
+            List<IRTCPeerConnection> madeA = new(), madeB = new();
+            using var a = OfferHandler(TimeSpan.FromMinutes(5), madeA, new());
+            using var b = OfferHandler(TimeSpan.FromMinutes(5), madeB, new());
+            var lost = await LostPeerAsync(a, b, madeA, madeB);
+            var said = lost.ConnectionState; var clock = System.Diagnostics.Stopwatch.StartNew();
+            if (!await Until(() => lost.ConnectionState == "closed", 60)) throw new Exception($"60 s after the peer was gone ({said}) its connection is not closed: {lost.ConnectionState}");
+            Console.WriteLine($"[RoomHandler] gone as '{said}', closed {clock.Elapsed.TotalSeconds:F1} s later");
+        }
+
+        /// <summary>One that is only "disconnected" may come back. When the handler ends, it ends too.</summary>
+        [TestMethod(Timeout = 120000)]
+        public async Task RoomHandler_Dispose_ClosesAConnectionWhosePeerIsGone()
+        {
+            List<IRTCPeerConnection> madeA = new(), madeB = new();
+            var a = OfferHandler(TimeSpan.FromMinutes(5), madeA, new());
+            using var b = OfferHandler(TimeSpan.FromMinutes(5), madeB, new());
+            var closed = 0;
+            try
+            {
+                a.OnPeerConnection += (pc, _) => pc.OnConnectionStateChange += s => { if (s == "closed") Interlocked.Increment(ref closed); };
+                var lost = await LostPeerAsync(a, b, madeA, madeB);
+                a.Dispose();
+                // (a browser says nothing about a Close() of our own, and a disposed connection has no state to read)
+                string state; try { state = lost.ConnectionState; } catch (NullReferenceException) { state = "disposed"; }
+                if (closed == 0 && state is not ("closed" or "disposed")) throw new Exception($"the handler is disposed, the connection is still {state}");
+            }
+            finally { a.Dispose(); }
         }
 
         private static string Bare(string sdp) => string.Join("\n", sdp.Split('\n').Where(l => !l.StartsWith("a=candidate:")));

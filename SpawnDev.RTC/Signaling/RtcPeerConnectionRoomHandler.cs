@@ -72,6 +72,9 @@ public class RtcPeerConnectionRoomHandler : ISignalingRoomHandler, IDisposable
     /// </summary>
     public TimeSpan OfferLifetime { get; set; } = TimeSpan.FromMilliseconds(TrackerSignalingClient.OfferTimeout);
 
+    // Connections that were "disconnected" and lost their place in the room with it, also if they came back: until they are closed, by whomever.
+    private readonly ConcurrentDictionary<IRTCPeerConnection, byte> _gone = new();
+
     private RTCPeerConnectionConfig? CurrentConfig() => ConfigProvider?.Invoke() ?? _config;
 
     /// <summary>
@@ -101,7 +104,10 @@ public class RtcPeerConnectionRoomHandler : ISignalingRoomHandler, IDisposable
     /// </summary>
     public event Action<IRTCPeerConnection>? OnPeerConnectionDropped;
 
-    /// <summary>Raised when a peer's connection state drops to <c>disconnected</c>, <c>failed</c>, or <c>closed</c>.</summary>
+    /// <summary>
+    /// Raised when a peer's connection state drops to <c>disconnected</c>, <c>failed</c>, or <c>closed</c>. A connection that is <c>failed</c> is closed after
+    /// this event, and one that stays <c>disconnected</c> at the latest by <see cref="Dispose"/>.
+    /// </summary>
     public event Action<string>? OnPeerDisconnected;
 
     public RtcPeerConnectionRoomHandler(RTCPeerConnectionConfig? config = null)
@@ -330,6 +336,7 @@ public class RtcPeerConnectionRoomHandler : ISignalingRoomHandler, IDisposable
             if (state == "disconnected" || state == "failed" || state == "closed")
             {
                 bool removed;
+                if (state == "disconnected") { ForgetClosed(); _gone[pc] = 0; } else _gone.TryRemove(pc, out _);
                 lock (_peersLock)
                 {
                     // Only tear down the room entry if THIS connection is still the one serving
@@ -339,15 +346,36 @@ public class RtcPeerConnectionRoomHandler : ISignalingRoomHandler, IDisposable
                               && ReferenceEquals(current.Pc, pc)
                               && _peers.TryRemove(remoteHex, out _);
                 }
-                if (removed) OnPeerDisconnected?.Invoke(remoteHex);
+                try { if (removed) OnPeerDisconnected?.Invoke(remoteHex); }
+                // Nobody else would: the room does not know it any more. It does not come back from "failed", and a browser page may have only about 500.
+                finally { if (state == "failed") try { pc.Close(); } catch { } }
+                if (_disposed) CloseGone();
             }
         };
+    }
+
+    // A browser does not say that a connection was closed on this side.
+    private void ForgetClosed()
+    {
+        foreach (var pc in _gone.Keys)
+        {
+            string state;
+            try { state = pc.ConnectionState; } catch { state = "closed"; } // disposed
+            if (state == "closed") _gone.TryRemove(pc, out _);
+        }
+    }
+
+    private void CloseGone()
+    {
+        foreach (var pc in _gone.Keys)
+            if (_gone.TryRemove(pc, out _)) { try { pc.Close(); } catch { } try { pc.Dispose(); } catch { } }
     }
 
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
+        CloseGone();
 
         foreach (var kvp in _pendingOffers)
         {
