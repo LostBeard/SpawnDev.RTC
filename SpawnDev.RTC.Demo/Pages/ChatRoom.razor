@@ -484,6 +484,7 @@
                 }
                 var name = peerId.Length >= 8 ? peerId[..8] : peerId;
                 AddMessage("System", $"{name} disconnected", false);
+                PublishTestState();
                 StateHasChanged();
             });
 
