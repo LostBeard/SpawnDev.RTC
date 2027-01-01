@@ -12,7 +12,7 @@ In a browser nothing changes: there the browser's own WebRTC does the work. This
 2. **Sources that may be used:** the RFCs and W3C texts below, .NET's documentation, our own code outside the fork, this plan, and what a running browser or program sends and answers.
    No other WebRTC source either, whatever its licence, without an entry here that says which, why, and under which licence.
 3. **Who has worked on the fork (Seven) writes requirements and tests and runs them, and does not write or edit the new code.** A fault is reported as behaviour: what was sent, what came back, what the RFC says.
-4. Each part's author lists the sources used in `Plans/own-webrtc-sources.md`.
+4. Each part's author lists the sources used with section numbers, in `sources.md` of the folder where the code is written; it comes into this repository with the code.
 5. Programs built on SIPSorcery may be used as a peer in tests: old versions of our programs are out there and have to go on connecting.
 6. The finished code contains no name, text or test vector from SIPSorcery. The test vectors come from the RFCs or from recordings of browsers.
 
@@ -30,9 +30,9 @@ In a browser nothing changes: there the browser's own WebRTC does the work. This
 
 | | Part | Standards | Done when |
 |---|---|---|---|
-| 1 | STUN messages and client | 8489 | RFC 5769 vectors; public STUN servers answer |
+| 1 | STUN messages and client, TURN client | 8489, 8656 | RFC 5769 vectors; public STUN servers answer; two clients talk through our hub. **Done 2027-01-01** |
 | 2 | SCTP and data channels | 9260, 3758, 6525, 8260 (receive), 8831, 8832 | simulated lines below; a browser sends and receives through DTLS |
-| 3 | ICE, trickle, consent, TURN client, mDNS candidates | 8445, 8838, 7675, 8656, 6762, 8839, 6544 (passive not needed) | two peers behind simulated routers of every kind; Chrome, Firefox, Safari |
+| 3 | ICE, trickle, consent, mDNS candidates; uses part 1 | 8445, 8838, 7675, 6762, 8839, 6544 (passive not needed) | two peers behind simulated routers of every kind; Chrome, Firefox, Safari |
 | 4 | DTLS adapter | 6347, 9147 if BouncyCastle has it, 8842, 5763 | both roles, ECDSA and RSA peers, lost flights |
 | 5 | Offer, answer and peer connection for data | 8829/9429, 8866, 8841, W3C WebRTC | the data channel tests of this repository |
 | 6 | STUN/TURN server | 8489, 8656, 6062 not needed | the TURN tests of this repository; Chrome and Safari relayed through it |
@@ -63,7 +63,7 @@ Each of these has cost us or a user a broken connection once. Each needs a test.
 - One socket serves several pairs. Requests to STUN and TURN servers are repeated as RFC 8489 says. A server that does not answer holds up nobody: the host candidates go out at once.
 - A pair that fails at first is tried again while candidates still arrive. Roles: conflict solved as in RFC 8445 7.3.1.1. Renomination by the browser is followed.
 - Consent (RFC 7675): `disconnected` after about 5 s of silence, back to `connected` when the peer answers, `failed` after about 30 s. ICE restart.
-- `relay` policy sends nothing from any other address. TURN over UDP, TCP and TLS; 401 and 438 answered with a new nonce; allocations, permissions and channels are renewed in time, also after ten minutes.
+- `relay` policy sends nothing from any other address. TURN over UDP, TCP and TLS; 401 and 438 answered with a new nonce, once for each new reason and never in a loop; allocations, permissions and channels are renewed in time, also after ten minutes.
 - Hundreds of connections at once: making one blocks no thread of the pool.
 
 **DTLS**
