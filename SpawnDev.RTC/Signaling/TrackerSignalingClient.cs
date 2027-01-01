@@ -198,6 +198,7 @@ public sealed class TrackerSignalingClient : ISignalingClient
         var wire = roomKey.ToWireString();
         _handlers.TryRemove(wire, out _);
         _asking.TryRemove(wire, out _);
+        _others.TryRemove(wire, out _);
         _roomKeys.TryRemove(wire, out _);
         _lastAnnounceOptions.TryRemove(wire, out _);
     }
@@ -274,7 +275,7 @@ public sealed class TrackerSignalingClient : ISignalingClient
 
             if (_handlers.TryGetValue(infoHashBinary, out var handler) && numwant > 0)
             {
-                var offers = await BuildOffersAsync(handler, numwant, roomKey, ct).ConfigureAwait(false);
+                var offers = await BuildOffersAsync(handler, OffersFor(infoHashBinary, numwant), roomKey, ct).ConfigureAwait(false);
                 msg.Offers = offers.Count > 0 ? offers.ToArray() : null;
 
                 // 🔴 OFFERS TAKE TIME (ICE gathering, often hundreds of ms). An announce made meanwhile - "completed"
@@ -311,6 +312,17 @@ public sealed class TrackerSignalingClient : ISignalingClient
     // ========================
     // OFFER GENERATION
     // ========================
+    // The tracker passes each offer on to one peer that is in the room now and forgets the others. Each costs a connection that looks for its addresses,
+    // and in Safari they take turns, two at a time for up to a second: with five offers a phone whose network came back waited 2.7 s until the one that
+    // was needed went out (iPhone 17, 2027-01-01). So no more than there are others, if the tracker has just said how many. Who comes later sends its own.
+    private const int OffersAtLeast = 2;   // one turn in Safari
+    private static readonly TimeSpan OthersKnownFor = TimeSpan.FromSeconds(10);
+    private readonly ConcurrentDictionary<string, (int Count, long At)> _others = new();
+
+    private int OffersFor(string wire, int wanted) =>
+        _others.TryGetValue(wire, out var others) && Environment.TickCount64 - others.At < (long)OthersKnownFor.TotalMilliseconds
+            ? Math.Min(wanted, Math.Max(others.Count, OffersAtLeast)) : wanted;
+
     private async Task<List<TrackerOffer>> BuildOffersAsync(
         ISignalingRoomHandler handler, int count, RoomKey room, CancellationToken ct)
     {
@@ -758,6 +770,7 @@ public sealed class TrackerSignalingClient : ISignalingClient
                 data.TryGetProperty("downloaders", out var dp) && dp.ValueKind == JsonValueKind.Number ? dp.GetInt32() : null);
             if (_roomKeys.TryGetValue(responseInfoHash, out var rk))
             {
+                _others[responseInfoHash] = (stats.Complete + stats.Incomplete - 1, Environment.TickCount64);
                 OnSwarmStats?.Invoke(rk, stats);
                 AskAgainSoon(responseInfoHash, rk, stats.Complete + stats.Incomplete - 1);
             }
@@ -845,6 +858,7 @@ public sealed class TrackerSignalingClient : ISignalingClient
         if (_connected)
         {
             _connected = false;
+            _others.Clear();   // it can come back as another one, or restarted with an empty room
             // A tracker that accepts and drops at once must not be retried at the fast rate forever.
             if (Environment.TickCount64 - _connectedAt < StableConnectionMs) Retries = _retriesBeforeConnect; else _known = true;
             if (_ready.Task.IsCompleted) _ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

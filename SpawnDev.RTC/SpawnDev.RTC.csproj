@@ -4,7 +4,7 @@
 		<TargetFramework>net10.0</TargetFramework>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
-		<Version>2.5.32</Version>
+		<Version>2.5.33-local.1</Version>
 		<PackageReleaseNotes>v2.5.32: two peers that arrive at the same moment keep their connection, a failed first connection is made up for within seconds, and failed connections are closed. Full history: CHANGELOG.md.</PackageReleaseNotes>
 		<GeneratePackageOnBuild>True</GeneratePackageOnBuild>
 		<GenerateDocumentationFile>true</GenerateDocumentationFile>

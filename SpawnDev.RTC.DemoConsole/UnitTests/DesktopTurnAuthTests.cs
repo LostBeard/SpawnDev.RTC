@@ -2235,6 +2235,60 @@ namespace SpawnDev.RTC.DemoConsole.UnitTests
             }
         }
 
+        /// <summary>
+        /// The tracker passes an offer on only to a peer that is there, so a client that knows how many there are makes no more (at least two). In Safari
+        /// five offers took 2.7 s, and the one that was needed waited for the others (iPhone 17, 2027-01-01).
+        /// </summary>
+        [TestMethod(Timeout = 60000)]
+        public async Task TrackerSignaling_MakesNoMoreOffersThanPeers()
+        {
+            int httpPort = GetFreeTcpPort();
+            var builder = WebApplication.CreateBuilder();
+            builder.Logging.ClearProviders();
+            builder.WebHost.ConfigureKestrel(o => o.Listen(IPAddress.Loopback, httpPort));
+            var app = builder.Build();
+            app.UseWebSockets();
+            app.UseRtcSignaling("/announce", new TrackerServerOptions { AnnounceIntervalSeconds = 120 });
+            await app.StartAsync();
+            var others = new List<TrackerSignalingClient>();
+            try
+            {
+                var room = RoomKey.Random();
+                TrackerSignalingClient Client() => new($"ws://127.0.0.1:{httpPort}/announce", RandomNumberGenerator.GetBytes(20));
+                async Task<int> AnnounceAsync(TrackerSignalingClient client, string? what, int offers)
+                {
+                    var answered = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    void Got(RoomKey _, SignalingSwarmStats s) => answered.TrySetResult(s.Complete + s.Incomplete);
+                    client.OnSwarmStats += Got;
+                    await client.AnnounceAsync(room, new AnnounceOptions { Event = what, NumWant = offers });
+                    var peers = await answered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                    client.OnSwarmStats -= Got;
+                    return peers;
+                }
+                var handler = new CountingRoomHandler();
+                await using var client = Client();
+                client.Subscribe(room, handler);
+
+                await AnnounceAsync(client, "started", 5);
+                if (handler.LastCount != 5) throw new Exception($"{handler.LastCount} offers, not 5, before the tracker said how many peers there are");
+                await AnnounceAsync(client, null, 5);
+                if (handler.LastCount != 2) throw new Exception($"{handler.LastCount} offers, not 2, for an empty room");
+
+                for (int i = 0; i < 4; i++) { others.Add(Client()); await AnnounceAsync(others[i], "started", 0); }
+                var peers = await AnnounceAsync(client, null, 5);
+                if (peers != 5) throw new Exception($"fixture: the tracker counts {peers} peers, not 5");
+                await AnnounceAsync(client, null, 5);
+                if (handler.LastCount != 4) throw new Exception($"{handler.LastCount} offers, not 4, for four others");
+                await AnnounceAsync(client, null, 3);
+                if (handler.LastCount != 3) throw new Exception($"{handler.LastCount} offers, where 3 were wanted");
+            }
+            finally
+            {
+                foreach (var other in others) await other.DisposeAsync();
+                await app.StopAsync();
+            }
+        }
+
         /// <summary>Counting <see cref="ISignalingRoomHandler"/>: tallies CreateOffersAsync calls (one per
         /// announce) so a test can detect periodic re-announces. Produces valid-shaped offers (20-byte id +
         /// non-empty SDP) so the client actually transmits them to the tracker.</summary>
@@ -2242,9 +2296,11 @@ namespace SpawnDev.RTC.DemoConsole.UnitTests
         {
             private int _createOffersCalls;
             public int CreateOffersCalls => Volatile.Read(ref _createOffersCalls);
+            public volatile int LastCount;
 
             public Task<IReadOnlyList<SignalingOffer>> CreateOffersAsync(int count, CancellationToken ct)
             {
+                LastCount = count;
                 Interlocked.Increment(ref _createOffersCalls);
                 var list = new List<SignalingOffer>(count);
                 for (int i = 0; i < count; i++)
