@@ -84,6 +84,17 @@ Each of these has cost us or a user a broken connection once. Each needs a test.
 - ChannelBind creates and renews the permission. Two allocations on the same server reach each other without the router.
 - UDP and TCP. One broken packet, one failed accept or a vanished client has no effect on the others. TCP connections of clients that vanished are closed. `Stop` closes everything.
 
+## Repositories, and how the switch goes
+
+TJ left this to Seven on 2027-01-01.
+
+- **The new code is written in a repository of its own, `LostBeard/SpawnDev.RTC.Protocols`**, private until it passes the proofs below. Its authors need no access to this repository, which refers to the fork, and its history shows
+  who wrote what, when, and from which sources.
+- **At the switch (part 9) it comes into this repository with its history** and becomes part of the package `SpawnDev.RTC`. From then on it is developed here, and the other repository is archived and made public as the record.
+- **First data, then media.** While part 7 is missing, the released package stays on the old library. No release carries both.
+- **The submodule `Src/sipsorcery` goes with 3.0.0.** The fork itself (`LostBeard/sipsorcery`) stays public and is archived, not deleted: packages already released name its commits, and its licence and the thanks to its authors stay with it.
+  The packages `SpawnDev.SIPSorcery` and `SpawnDev.SIPSorceryMedia.Abstractions` stay on nuget.org for older versions and are marked as replaced by `SpawnDev.RTC` 3.0.0.
+
 ## Proof before it replaces the old one
 
 1. The unit tests of each part, in virtual time.
