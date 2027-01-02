@@ -4,7 +4,7 @@
 		<TargetFramework>net10.0</TargetFramework>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
-		<Version>2.5.33-local.2</Version>
+		<Version>2.5.33</Version>
 		<PackageReleaseNotes>v2.5.33: tells peers that another one has closed its page, refuses with 508 when the relay ports are all in use, and the UDP tracker loses no requests under load. Full history: CHANGELOG.md.</PackageReleaseNotes>
 		<GeneratePackageOnBuild>True</GeneratePackageOnBuild>
 		<GenerateDocumentationFile>true</GenerateDocumentationFile>

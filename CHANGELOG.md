@@ -1,12 +1,12 @@
 # Changelog
 
-## SpawnDev.RTC.Server 2.5.33, not released
+## SpawnDev.RTC.Server 2.5.33 (2027-01-01)
 
 - **Fix: the UDP tracker lost requests when many came at once while the processor was busy.**
 - **Fix: with every port of `RelayPortRangeStart`-`RelayPortRangeEnd` in use, a client got a relay address outside the range,** which the router does not forward: it reached nobody. Now it is
   refused with 508 Insufficient Capacity, as the standard says, and the server logs a warning. Expired allocations make room at once.
 
-## 2.5.33, not released
+## 2.5.33 (2027-01-01)
 
 - **Faster (Safari, every browser on an iPhone): joining a small room, and coming back after the network was gone.** The client makes no more offers than there are peers in the room, as far as the
   tracker has just said how many. Before it always made five, and in Safari the one that was needed waited up to 2.7 s for the others. iPhone 17, two runs each: connected after joining in 0.9 and 1.0 s (before 2.9 and 3.2 s), and 1.3 and 1.5 s after the phone was online again (before 3.4 and 4.0 s).
